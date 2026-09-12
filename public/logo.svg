@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="GodConv">
+  <defs>
+    <linearGradient id="gc-amber" x1="14" y1="10" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fcd34d"/>
+      <stop offset=".48" stop-color="#f59e0b"/>
+      <stop offset="1" stop-color="#b45309"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#18181b"/>
+  <path
+    d="M46.2 20.1A18.4 18.4 0 1 0 46.2 43.9M45.8 32H30"
+    fill="none"
+    stroke="url(#gc-amber)"
+    stroke-width="6.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
