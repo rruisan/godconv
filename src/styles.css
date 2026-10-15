@@ -39,7 +39,7 @@ html[data-theme="dark"] {
 
 html[data-theme="light"] {
   color-scheme: light;
-  --gc-accent: #d97706;
+  --gc-accent: #f59e0b;
   --gc-on-accent: #18181b;
   --gc-canvas: #e8eaef;
   --gc-sidebar: #ffffff;

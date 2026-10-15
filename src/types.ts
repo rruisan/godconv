@@ -92,9 +92,12 @@ export type DownloadStatus =
 export type MediaQuality = "best" | "2160" | "1440" | "1080" | "720" | "480" | "360";
 export type MediaType = "video" | "audio";
 export type MediaContainer = "mp4" | "mkv" | "webm" | "original";
-export type MediaAudioFormat = "mp3" | "m4a" | "opus" | "flac" | "wav";
-export type MediaSubtitles = "none" | "embed" | "srt";
+export type MediaAudioFormat = "mp3" | "m4a" | "opus" | "flac" | "wav" | "ogg";
+export type MediaAudioQuality = "0" | "320K" | "192K" | "128K";
+export type MediaSubtitles = "none" | "embed" | "srt" | "vtt" | "ass" | "original";
 export type TorrentFileFilter = "all" | "video" | "audio";
+export type TorrentAudioExtract = "none" | "original" | (typeof AUDIO_FORMATS)[number];
+export type TorrentSubExtract = "none" | "original" | (typeof SUB_FORMATS)[number];
 
 export interface MediaDownloadOptions {
   quality: MediaQuality;
@@ -102,15 +105,41 @@ export interface MediaDownloadOptions {
   container: MediaContainer;
   audioFormat: MediaAudioFormat;
   subtitles: MediaSubtitles;
+  subLangs: string;
+  autoSubs: boolean;
+  audioQuality: MediaAudioQuality;
   playlist: boolean;
   embedThumbnail: boolean;
+  embedChapters: boolean;
+  sponsorblock: boolean;
 }
 
 export interface TorrentDownloadOptions {
   startPaused: boolean;
+  autoStart?: boolean;
   skipSamples: boolean;
   fileFilter: TorrentFileFilter;
   subFolder?: string | null;
+  extractAudio: TorrentAudioExtract;
+  extractSubtitles: TorrentSubExtract;
+  extractAudioQuality: Quality;
+}
+
+export interface MediaStreamInfo {
+  index: number;
+  kind: "video" | "audio" | "subtitle" | string;
+  codec: string;
+  profile?: string | null;
+  language?: string | null;
+  title?: string | null;
+  channels?: number | null;
+  channelLayout?: string | null;
+  sampleRate?: number | null;
+  width?: number | null;
+  height?: number | null;
+  bitRate?: number | null;
+  frameRate?: string | null;
+  attachedPic?: boolean;
 }
 
 export interface DownloadFile {
@@ -140,8 +169,47 @@ export interface DownloadItem {
   outputDir: string;
   files: DownloadFile[];
   peersLive?: number;
+  peersConnecting?: number;
   peersSeen?: number;
   mediaOptions?: MediaDownloadOptions | null;
+  extractAudio?: string;
+  extractSubtitles?: string;
+  extractAudioQuality?: string;
+  extractStatus?: string | null;
+  extractError?: string | null;
+  extractedFiles?: string[];
+  extractStage?: string | null;
+  extractNotes?: string[];
+  /** Paquetes OCR que faltan; la extracción espera (`needs_ocr`) a que el usuario decida. */
+  extractOcrOffer?: OcrPackOffer[];
+  /** Paquetes que habrían dado texto exacto en la última extracción. */
+  extractOcrSuggest?: OcrPackOffer[];
+}
+
+export interface OcrPackOffer {
+  capability: string;
+  language: string;
+  label: string;
+}
+
+export interface OcrInstallStatus {
+  running: boolean;
+  finished: boolean;
+  total: number;
+  done: number;
+  current: string | null;
+  installed: string[];
+  failed: string[];
+  errors: string[];
+  denied: boolean;
+  restartNeeded: boolean;
+  percent: number | null;
+  bytesDone: number | null;
+  bytesTotal: number | null;
+  elapsedSecs: number;
+  stalled: boolean;
+  cancelled: boolean;
+  rebootPending: boolean;
 }
 
 export interface DownloadSessionInfo {

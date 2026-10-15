@@ -2,14 +2,19 @@ import type {
   DownloadAddKind,
   DownloadFile,
   MediaAudioFormat,
+  MediaAudioQuality,
   MediaContainer,
   MediaDownloadOptions,
   MediaQuality,
   MediaSubtitles,
   MediaType,
+  Quality,
+  TorrentAudioExtract,
   TorrentDownloadOptions,
   TorrentFileFilter,
+  TorrentSubExtract,
 } from "./types";
+import { AUDIO_FORMATS, SUB_FORMATS } from "./types";
 
 export const MEDIA_OPTS_KEY = "godconv-media-opts";
 export const TORRENT_OPTS_KEY = "godconv-torrent-opts";
@@ -41,6 +46,7 @@ const MEDIA_HINTS = [
 
 const VIDEO_EXTS = [".mkv", ".mp4", ".avi", ".m4v", ".mov", ".webm", ".ts", ".m2ts", ".wmv", ".flv"];
 const AUDIO_EXTS = [".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".wma"];
+const SUB_EXTS = [".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup", ".ttml", ".lrc", ".sbv"];
 
 export const DEFAULT_MEDIA_OPTIONS: MediaDownloadOptions = {
   quality: "1080",
@@ -48,8 +54,13 @@ export const DEFAULT_MEDIA_OPTIONS: MediaDownloadOptions = {
   container: "mp4",
   audioFormat: "mp3",
   subtitles: "none",
+  subLangs: "es.*,en.*",
+  autoSubs: true,
+  audioQuality: "0",
   playlist: false,
   embedThumbnail: false,
+  embedChapters: false,
+  sponsorblock: false,
 };
 
 export const DEFAULT_TORRENT_OPTIONS: TorrentDownloadOptions = {
@@ -57,6 +68,9 @@ export const DEFAULT_TORRENT_OPTIONS: TorrentDownloadOptions = {
   skipSamples: true,
   fileFilter: "all",
   subFolder: "",
+  extractAudio: "none",
+  extractSubtitles: "none",
+  extractAudioQuality: "alta",
 };
 
 export const MEDIA_QUALITY_OPTIONS: { value: MediaQuality; label: string; hint: string }[] = [
@@ -82,13 +96,65 @@ export const MEDIA_AUDIO_OPTIONS: { value: MediaAudioFormat; label: string }[] =
   { value: "opus", label: "Opus" },
   { value: "flac", label: "FLAC" },
   { value: "wav", label: "WAV" },
+  { value: "ogg", label: "OGG" },
 ];
 
-export const MEDIA_SUBTITLE_OPTIONS: { value: MediaSubtitles; label: string }[] = [
-  { value: "none", label: "Sin subtítulos" },
-  { value: "embed", label: "Incrustar si hay" },
-  { value: "srt", label: "Descargar SRT" },
+export const MEDIA_AUDIO_QUALITY_OPTIONS: { value: MediaAudioQuality; label: string }[] = [
+  { value: "0", label: "Máxima (VBR)" },
+  { value: "320K", label: "320 kbps" },
+  { value: "192K", label: "192 kbps" },
+  { value: "128K", label: "128 kbps" },
 ];
+
+export const MEDIA_SUBTITLE_FILE_OPTIONS: { value: MediaSubtitles; label: string }[] = [
+  { value: "srt", label: "SRT" },
+  { value: "vtt", label: "VTT" },
+  { value: "ass", label: "ASS" },
+  { value: "original", label: "Original" },
+];
+
+export const SUB_LANGUAGES: { code: string; label: string }[] = [
+  { code: "es", label: "Español" },
+  { code: "en", label: "Inglés" },
+  { code: "fr", label: "Francés" },
+  { code: "de", label: "Alemán" },
+  { code: "it", label: "Italiano" },
+  { code: "pt", label: "Portugués" },
+  { code: "ja", label: "Japonés" },
+  { code: "ko", label: "Coreano" },
+];
+
+export function parseSubLangs(raw: string | null | undefined): string[] | "all" {
+  const parts = (raw ?? "")
+    .split(",")
+    .map((part) => part.trim().replace(/\.\*$/, "").toLowerCase())
+    .filter(Boolean);
+  if (parts.includes("all")) return "all";
+  return [...new Set(parts)];
+}
+
+export function encodeSubLangs(langs: string[] | "all") {
+  if (langs === "all") return "all";
+  return langs.map((code) => `${code}.*`).join(",");
+}
+
+export function isLosslessAudio(format: MediaAudioFormat) {
+  return format === "flac" || format === "wav";
+}
+
+export const TORRENT_AUDIO_EXTRACT_OPTIONS: { value: TorrentAudioExtract; label: string }[] = [
+  { value: "none", label: "No extraer" },
+  { value: "original", label: "Original (copiar)" },
+  ...AUDIO_FORMATS.map((value) => ({ value, label: value.toUpperCase() })),
+];
+
+export const TORRENT_SUB_EXTRACT_OPTIONS: { value: TorrentSubExtract; label: string }[] = [
+  { value: "none", label: "No extraer" },
+  { value: "original", label: "Original (copiar)" },
+  ...SUB_FORMATS.map((value) => ({ value, label: value.toUpperCase() })),
+];
+
+const MEDIA_SUBTITLE_VALUES: MediaSubtitles[] = ["none", "embed", "srt", "vtt", "ass", "original"];
 
 export function readStoredMode(): DownloadAddKind {
   try {
@@ -199,19 +265,95 @@ export function mediaQualityLabel(quality: string) {
   return MEDIA_QUALITY_OPTIONS.find((item) => item.value === quality)?.label ?? quality;
 }
 
-export function mediaOptionsSummary(opts: MediaDownloadOptions | null | undefined) {
+export function mediaFormatLabel(opts: MediaDownloadOptions | null | undefined) {
   if (!opts) return "Vídeo";
   if (opts.kind === "audio") {
-    return `Audio · ${opts.audioFormat.toUpperCase()}`;
+    const format = (opts.audioFormat ?? "mp3").toUpperCase();
+    if (isLosslessAudio(opts.audioFormat)) return `Audio ${format}`;
+    const quality = MEDIA_AUDIO_QUALITY_OPTIONS.find((item) => item.value === opts.audioQuality);
+    return `Audio ${format}${quality && quality.value !== "0" ? ` ${quality.label}` : ""}`;
   }
   const quality = mediaQualityLabel(opts.quality);
   const container = opts.container === "original" ? "original" : opts.container.toUpperCase();
-  const bits = [`${quality}`, container];
-  if (opts.subtitles === "embed") bits.push("subs incrustados");
-  if (opts.subtitles === "srt") bits.push("SRT");
+  return `${quality} ${container}`;
+}
+
+export function subLangsLabel(raw: string | null | undefined) {
+  const langs = parseSubLangs(raw);
+  if (langs === "all") return "todos";
+  if (langs.length === 0) return "es, en";
+  return langs.join(", ");
+}
+
+export function mediaSubtitlesLabel(opts: MediaDownloadOptions | null | undefined) {
+  if (!opts || opts.kind === "audio" || opts.subtitles === "none") return null;
+  const where =
+    opts.subtitles === "embed"
+      ? "incrustados"
+      : opts.subtitles === "original"
+        ? "archivo"
+        : opts.subtitles.toUpperCase();
+  return `Subs ${where} (${subLangsLabel(opts.subLangs)})`;
+}
+
+export function mediaOptionsSummary(opts: MediaDownloadOptions | null | undefined) {
+  if (!opts) return "Vídeo";
+  const bits = [mediaFormatLabel(opts)];
+  const subs = mediaSubtitlesLabel(opts);
+  if (subs) bits.push(subs);
   if (opts.playlist) bits.push("lista");
   return bits.join(" · ");
 }
+
+export function mediaExtrasLabels(opts: MediaDownloadOptions) {
+  const bits: string[] = [];
+  if (opts.playlist) bits.push("Lista completa");
+  if (opts.embedThumbnail) bits.push("Miniatura");
+  if (opts.embedChapters && opts.kind === "video") bits.push("Capítulos");
+  if (opts.sponsorblock) bits.push("Sin patrocinios");
+  return bits;
+}
+
+export function normalizeMediaOptions(raw: Partial<MediaDownloadOptions>): MediaDownloadOptions {
+  return {
+    quality: asMediaQuality(String(raw.quality ?? "")),
+    kind: asMediaType(String(raw.kind ?? "")),
+    container: asMediaContainer(String(raw.container ?? "")),
+    audioFormat: asMediaAudioFormat(String(raw.audioFormat ?? "")),
+    subtitles: asMediaSubtitles(String(raw.subtitles ?? "")),
+    subLangs: typeof raw.subLangs === "string" && raw.subLangs.trim() ? raw.subLangs : DEFAULT_MEDIA_OPTIONS.subLangs,
+    autoSubs: raw.autoSubs == null ? true : Boolean(raw.autoSubs),
+    audioQuality: asMediaAudioQuality(raw.audioQuality),
+    playlist: Boolean(raw.playlist),
+    embedThumbnail: Boolean(raw.embedThumbnail),
+    embedChapters: Boolean(raw.embedChapters),
+    sponsorblock: Boolean(raw.sponsorblock),
+  };
+}
+
+export function normalizeTorrentOptions(raw: Partial<TorrentDownloadOptions>): TorrentDownloadOptions {
+  return {
+    startPaused: Boolean(raw.startPaused),
+    skipSamples: Boolean(raw.skipSamples),
+    fileFilter: asFileFilter(String(raw.fileFilter ?? "")),
+    subFolder: raw.subFolder ?? "",
+    extractAudio: asTorrentAudioExtract(raw.extractAudio),
+    extractSubtitles: asTorrentSubExtract(raw.extractSubtitles),
+    extractAudioQuality: asQuality(raw.extractAudioQuality),
+  };
+}
+
+export const FILE_FILTER_LABEL: Record<TorrentFileFilter, string> = {
+  all: "Todos los archivos",
+  video: "Sólo vídeo",
+  audio: "Sólo audio",
+};
+
+export const EXTRACT_QUALITY_LABEL: Record<Quality, string> = {
+  alta: "Alta",
+  media: "Media",
+  original: "Máxima",
+};
 
 export function isSampleFile(name: string) {
   const lower = name.toLowerCase().replace(/\\/g, "/");
@@ -228,20 +370,46 @@ export function isSampleFile(name: string) {
   );
 }
 
+export function isSubtitleFile(name: string) {
+  const lower = name.toLowerCase();
+  return SUB_EXTS.some((ext) => lower.endsWith(ext));
+}
+
 export function matchesFileFilter(name: string, filter: TorrentFileFilter) {
   const lower = name.toLowerCase();
-  if (filter === "video") return VIDEO_EXTS.some((ext) => lower.endsWith(ext));
+  if (filter === "video") {
+    return VIDEO_EXTS.some((ext) => lower.endsWith(ext)) || isVideoArchiveName(lower);
+  }
   if (filter === "audio") return AUDIO_EXTS.some((ext) => lower.endsWith(ext));
   return true;
+}
+
+function isVideoArchiveName(lower: string) {
+  return (
+    lower.endsWith(".zip") ||
+    lower.endsWith(".rar") ||
+    lower.endsWith(".rar5") ||
+    lower.endsWith(".7z") ||
+    lower.endsWith(".rev") ||
+    lower.endsWith(".cbr") ||
+    lower.endsWith(".cb7") ||
+    /\.7z\.\d+$/.test(lower) ||
+    /\.r\d{2}$/.test(lower)
+  );
 }
 
 export function selectTorrentFiles(
   files: DownloadFile[],
   filter: TorrentFileFilter,
   skipSamples: boolean,
+  includeSidecarSubs = false,
 ) {
   return files
-    .filter((file) => matchesFileFilter(file.name, filter) && (!skipSamples || !isSampleFile(file.name)))
+    .filter((file) => {
+      if (skipSamples && isSampleFile(file.name)) return false;
+      if (includeSidecarSubs && isSubtitleFile(file.name)) return true;
+      return matchesFileFilter(file.name, filter);
+    })
     .map((file) => file.index);
 }
 
@@ -264,7 +432,85 @@ export function asMediaAudioFormat(value: string): MediaAudioFormat {
 }
 
 export function asMediaSubtitles(value: string): MediaSubtitles {
-  return MEDIA_SUBTITLE_OPTIONS.some((item) => item.value === value) ? (value as MediaSubtitles) : "none";
+  return (MEDIA_SUBTITLE_VALUES as string[]).includes(value) ? (value as MediaSubtitles) : "none";
+}
+
+export function asMediaAudioQuality(value: unknown): MediaAudioQuality {
+  return MEDIA_AUDIO_QUALITY_OPTIONS.some((item) => item.value === value) ? (value as MediaAudioQuality) : "0";
+}
+
+export function asQuality(value: unknown): Quality {
+  return value === "media" || value === "original" ? value : "alta";
+}
+
+export function asTorrentAudioExtract(value: unknown): TorrentAudioExtract {
+  if (value === true) return "original";
+  if (value === false || value == null) return "none";
+  const s = String(value).trim().toLowerCase();
+  if (s === "" || s === "none" || s === "false") return "none";
+  if (s === "original" || s === "true" || s === "copy") return "original";
+  if ((AUDIO_FORMATS as readonly string[]).includes(s)) return s as TorrentAudioExtract;
+  return "none";
+}
+
+export function asTorrentSubExtract(value: unknown): TorrentSubExtract {
+  if (value === true) return "original";
+  if (value === false || value == null) return "none";
+  const s = String(value).trim().toLowerCase();
+  if (s === "" || s === "none" || s === "false") return "none";
+  if (s === "original" || s === "true" || s === "copy") return "original";
+  if ((SUB_FORMATS as readonly string[]).includes(s)) return s as TorrentSubExtract;
+  return "none";
+}
+
+export function wantsExtract(mode: unknown) {
+  if (mode === true) return true;
+  if (mode === false || mode == null) return false;
+  const s = String(mode).trim().toLowerCase();
+  return s !== "" && s !== "none" && s !== "false";
+}
+
+export function extractModeLabel(mode: unknown) {
+  if (mode === true) return "original";
+  if (mode === false || mode == null) return null;
+  const s = String(mode).trim().toLowerCase();
+  if (s === "" || s === "none" || s === "false") return null;
+  if (s === "original" || s === "true" || s === "copy") return "original";
+  return s.toUpperCase();
+}
+
+export function torrentExtractSummary(item: {
+  status?: string;
+  percent?: number;
+  extractAudio?: string | boolean;
+  extractSubtitles?: string | boolean;
+  extractStatus?: string | null;
+  extractedFiles?: string[];
+  extractStage?: string | null;
+  extractNotes?: string[];
+}) {
+  const bits: string[] = [];
+  const audio = extractModeLabel(item.extractAudio);
+  const subs = extractModeLabel(item.extractSubtitles);
+  if (audio) bits.push(audio === "original" ? "audio original" : `audio ${audio}`);
+  if (subs) bits.push(subs === "original" ? "subs originales" : `subs ${subs}`);
+  if (bits.length === 0) return null;
+  const what = bits.join(" y ");
+  if (item.extractStatus === "extracting") {
+    return item.extractStage ? `Extrayendo: ${item.extractStage}` : `Extrayendo ${what}…`;
+  }
+  if (item.extractStatus === "needs_ocr") return "Esperando a instalar el OCR de subtítulos";
+  const finished =
+    (item.status === "done" || item.status === "seeding") && (item.percent ?? 0) >= 99.5;
+  if (!finished) return `Extraerá ${what} al terminar`;
+  if (item.extractStatus === "done") {
+    const n = item.extractedFiles?.length ?? 0;
+    const notes = item.extractNotes?.length ?? 0;
+    const base = n > 0 ? `${n} pistas extraídas` : `Extraído: ${what}`;
+    return notes > 0 ? `${base} · ${notes} ${notes === 1 ? "aviso" : "avisos"}` : base;
+  }
+  if (item.extractStatus === "error") return "Error al extraer pistas";
+  return `Extraerá ${what} al terminar`;
 }
 
 export function asFileFilter(value: string): TorrentFileFilter {

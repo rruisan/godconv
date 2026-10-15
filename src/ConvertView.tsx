@@ -7,6 +7,7 @@ import { DropZone } from "./DropZone";
 import { FormatPicker } from "./FormatPicker";
 import { IconFolder } from "./icons";
 import { JobList } from "./JobList";
+import { OcrInstallDialog } from "./OcrInstallDialog";
 import {
   AUDIO_FORMATS,
   SUB_FORMATS,
@@ -14,6 +15,7 @@ import {
   type JobProgress,
   type JobStarted,
   type Mode,
+  type OcrPackOffer,
   type ProbeResult,
   type Quality,
   type UiJob,
@@ -36,6 +38,7 @@ export function ConvertView({ active }: Props) {
   const [jobs, setJobs] = useState<UiJob[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ocrOffers, setOcrOffers] = useState<OcrPackOffer[] | null>(null);
 
   useEffect(() => {
     setFormat(mode === "audio" ? "mp3" : "srt");
@@ -158,6 +161,26 @@ export function ConvertView({ active }: Props) {
       setError("Elige una carpeta de salida.");
       return;
     }
+    setBusy(true);
+    setError(null);
+    if (mode === "subtitles") {
+      const bitmap = relevant.filter((file) => file.hasBitmapSubs && !file.hasTextSubs).map((file) => file.path);
+      if (bitmap.length > 0) {
+        try {
+          const offers = await invoke<OcrPackOffer[]>("ocr_packs_for_files", { paths: bitmap });
+          if (offers.length > 0) {
+            setOcrOffers(offers);
+            return;
+          }
+        } catch {
+          // Sin la comprobación se convierte igual; el OCR avisará si falta algo.
+        }
+      }
+    }
+    await startJobs();
+  };
+
+  const startJobs = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -334,6 +357,26 @@ export function ConvertView({ active }: Props) {
           <JobList jobs={jobs} onCancel={cancel} />
         </section>
       </main>
+
+      {ocrOffers ? (
+        <OcrInstallDialog
+          offers={ocrOffers}
+          context="Vas a convertir subtítulos de imagen."
+          declineLabel="Convertir sin instalar"
+          onDecline={() => {
+            setOcrOffers(null);
+            void startJobs();
+          }}
+          onDismiss={() => {
+            setOcrOffers(null);
+            setBusy(false);
+          }}
+          onFinished={() => {
+            setOcrOffers(null);
+            void startJobs();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

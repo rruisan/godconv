@@ -10,8 +10,9 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tokio::sync::Semaphore;
 
-use crate::downloads::{DownloadFile, DownloadItem, MediaDownloadOptions};
+use crate::downloads::{kick_archive_jobs, DownloadFile, DownloadItem, MediaDownloadOptions};
 use crate::ffmpeg;
+use crate::paths;
 use crate::AppState;
 
 const PERSIST_FILE: &str = "media-jobs.json";
@@ -131,8 +132,19 @@ impl MediaJobState {
             output_dir: self.output_dir.clone(),
             files: self.files.clone(),
             peers_live: 0,
+            peers_connecting: 0,
             peers_seen: 0,
             media_options: Some(self.options.clone()),
+            extract_audio: "none".into(),
+            extract_subtitles: "none".into(),
+            extract_audio_quality: "alta".into(),
+            extract_status: None,
+            extract_error: None,
+            extracted_files: Vec::new(),
+            extract_stage: None,
+            extract_notes: Vec::new(),
+            extract_ocr_offer: Vec::new(),
+            extract_ocr_suggest: Vec::new(),
         }
     }
 }
@@ -153,9 +165,8 @@ pub fn is_media_url(source: &str) -> bool {
         return false;
     }
 
-    let url_like = lower.starts_with("http://")
-        || lower.starts_with("https://")
-        || lower.starts_with("www.");
+    let url_like =
+        lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.");
     let known = MEDIA_HINTS.iter().any(|hint| lower.contains(hint));
     if !url_like && !known {
         return false;
@@ -417,8 +428,13 @@ async fn run_job(app: AppHandle, handle: Arc<MediaHandle>) {
         }
     }
 
+    let item = handle.state.lock().await.to_item();
+    if item.status == "done" {
+        kick_archive_jobs(&app, std::slice::from_ref(&item)).await;
+    }
+
     if let Some(state) = app.try_state::<AppState>() {
-            persist(&app, &*state).await;
+        persist(&app, &*state).await;
     }
 }
 
@@ -475,7 +491,7 @@ pub(crate) fn ytdlp_selection_args(opts: &MediaDownloadOptions, has_ffmpeg: bool
             args.push("--audio-format".into());
             args.push(sanitize_audio_format(&opts.audio_format));
             args.push("--audio-quality".into());
-            args.push("0".into());
+            args.push(sanitize_audio_quality(&opts.audio_quality));
         }
         return args;
     }
@@ -493,22 +509,76 @@ pub(crate) fn ytdlp_selection_args(opts: &MediaDownloadOptions, has_ffmpeg: bool
     args
 }
 
+fn sanitize_audio_quality(value: &str) -> String {
+    let v = value.trim().to_ascii_uppercase();
+    if let Ok(n) = v.parse::<u8>() {
+        if n <= 10 {
+            return n.to_string();
+        }
+    }
+    if let Some(kbps) = v.strip_suffix('K') {
+        if let Ok(n) = kbps.parse::<u16>() {
+            if (32..=512).contains(&n) {
+                return format!("{n}K");
+            }
+        }
+    }
+    "0".into()
+}
+
+fn sanitize_sub_langs(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '*' | ',' | '-' | '_'))
+        .collect();
+    let parts: Vec<&str> = cleaned.split(',').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return "es.*,en.*".into();
+    }
+    if parts.iter().any(|p| p.eq_ignore_ascii_case("all")) {
+        return "all".into();
+    }
+    parts.join(",")
+}
+
 fn ytdlp_subtitle_args(opts: &MediaDownloadOptions, has_ffmpeg: bool) -> Vec<String> {
-    if opts.kind.eq_ignore_ascii_case("audio") || opts.subtitles.eq_ignore_ascii_case("none") {
+    let mode = opts.subtitles.trim().to_ascii_lowercase();
+    if opts.kind.eq_ignore_ascii_case("audio") || mode == "none" || mode.is_empty() {
         return Vec::new();
     }
     let mut args = vec![
         "--sub-langs".into(),
-        "es.*,en.*,best".into(),
+        sanitize_sub_langs(&opts.sub_langs),
         "--write-subs".into(),
-        "--write-auto-subs".into(),
     ];
-    if opts.subtitles.eq_ignore_ascii_case("embed") && has_ffmpeg {
-        args.push("--embed-subs".into());
+    if opts.auto_subs {
+        args.push("--write-auto-subs".into());
     }
-    if opts.subtitles.eq_ignore_ascii_case("srt") && has_ffmpeg {
-        args.push("--convert-subs".into());
-        args.push("srt".into());
+    if !has_ffmpeg {
+        return args;
+    }
+    match mode.as_str() {
+        "embed" => args.push("--embed-subs".into()),
+        "srt" | "vtt" | "ass" | "lrc" => {
+            args.push("--convert-subs".into());
+            args.push(mode);
+        }
+        _ => {}
+    }
+    args
+}
+
+fn ytdlp_extra_args(opts: &MediaDownloadOptions, has_ffmpeg: bool) -> Vec<String> {
+    let mut args = Vec::new();
+    if !has_ffmpeg {
+        return args;
+    }
+    if opts.embed_chapters {
+        args.push("--embed-chapters".into());
+    }
+    if opts.sponsorblock {
+        args.push("--sponsorblock-remove".into());
+        args.push("sponsor,selfpromo,interaction".into());
     }
     args
 }
@@ -528,10 +598,22 @@ fn ytdlp_thumbnail_args(opts: &MediaDownloadOptions, has_ffmpeg: bool) -> Vec<St
     }
 }
 
+pub(crate) fn ytdlp_output_template(playlist: bool) -> &'static str {
+    if playlist {
+        "%(playlist_title|title).180B/%(playlist_index)s - %(title).180B [%(id)s].%(ext)s"
+    } else {
+        "%(title).180B/%(title).180B [%(id)s].%(ext)s"
+    }
+}
+
 async fn download_with_ytdlp(app: &AppHandle, handle: &MediaHandle) -> Result<(), String> {
     let (url, output_dir, options) = {
         let snap = handle.state.lock().await;
-        (snap.url.clone(), snap.output_dir.clone(), snap.options.clone())
+        (
+            snap.url.clone(),
+            snap.output_dir.clone(),
+            snap.options.clone(),
+        )
     };
 
     let cache = cache_dir(app);
@@ -557,7 +639,7 @@ async fn download_with_ytdlp(app: &AppHandle, handle: &MediaHandle) -> Result<()
         "--paths".into(),
         output_dir.clone(),
         "--output".into(),
-        "%(title).180B [%(id)s].%(ext)s".into(),
+        ytdlp_output_template(options.playlist).into(),
         "--print".into(),
         format!("before_dl:{TITLE_PREFIX}%(title)s"),
         "--print".into(),
@@ -584,12 +666,12 @@ async fn download_with_ytdlp(app: &AppHandle, handle: &MediaHandle) -> Result<()
     args.extend(ytdlp_selection_args(&options, has_ffmpeg));
     args.extend(ytdlp_subtitle_args(&options, has_ffmpeg));
     args.extend(ytdlp_thumbnail_args(&options, has_ffmpeg));
+    args.extend(ytdlp_extra_args(&options, has_ffmpeg));
 
     args.push("--".into());
     args.push(url);
 
-    let cmd = ffmpeg::sidecar_or_path(app, "yt-dlp")
-        .map_err(|e| missing_ytdlp(&e))?;
+    let cmd = ffmpeg::sidecar_or_path(app, "yt-dlp").map_err(|e| missing_ytdlp(&e))?;
     let (mut rx, child) = cmd
         .args(args)
         .spawn()
@@ -714,8 +796,7 @@ async fn apply_ytdlp_line(handle: &MediaHandle, line: &str, started: Instant) {
 fn apply_progress(snap: &mut MediaJobState, progress: ProgressLine, started: Instant) {
     let file_percent = progress.percent.clamp(0.0, 100.0);
     if snap.playlist_count > 1 && snap.playlist_index > 0 {
-        let done = (snap.playlist_index.saturating_sub(1) as f32)
-            + (file_percent / 100.0);
+        let done = (snap.playlist_index.saturating_sub(1) as f32) + (file_percent / 100.0);
         snap.percent = ((done / snap.playlist_count as f32) * 100.0).clamp(0.0, 99.5);
     } else {
         snap.percent = file_percent.min(99.5);
@@ -768,11 +849,24 @@ fn remember_file_sync(snap: &mut MediaJobState, path: &str) {
     if trimmed.is_empty() {
         return;
     }
-    let name = Path::new(trimmed)
+    let full = PathBuf::from(trimmed);
+    if let Some(parent) = full.parent() {
+        if !parent.as_os_str().is_empty() {
+            let current = PathBuf::from(&snap.output_dir);
+            if paths::is_within(&current, parent) && parent != current.as_path() {
+                snap.output_dir = parent.to_string_lossy().into_owned();
+            }
+        }
+    }
+    let name = full
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| trimmed.to_string());
-    if snap.files.iter().any(|f| f.name == name || f.name == trimmed) {
+    if snap
+        .files
+        .iter()
+        .any(|f| f.name == name || f.name == trimmed)
+    {
         return;
     }
     let index = snap.files.len() as u32;
@@ -822,7 +916,10 @@ fn parse_rename_paths_from_stderr(stderr: &str) -> Option<(PathBuf, PathBuf)> {
         if src_raw.is_empty() {
             continue;
         }
-        return Some((unescape_python_path(&src_raw), unescape_python_path(&dest_raw)));
+        return Some((
+            unescape_python_path(&src_raw),
+            unescape_python_path(&dest_raw),
+        ));
     }
     None
 }
@@ -1036,9 +1133,7 @@ async fn recover_locked_output(handle: &MediaHandle, stderr: &str) -> bool {
 }
 
 fn missing_ytdlp(err: &str) -> String {
-    format!(
-        "No se pudo ejecutar yt-dlp. Ejecuta: npm run fetch-ytdlp\n{err}"
-    )
+    format!("No se pudo ejecutar yt-dlp. Ejecuta: npm run fetch-ytdlp\n{err}")
 }
 
 fn useful_ytdlp_error(stderr: &str) -> String {
@@ -1380,7 +1475,7 @@ mod tests {
         is_media_url, looks_like_file_lock_error, parse_download_progress, parse_eta,
         parse_leading_size, parse_playlist_item, parse_rename_paths_from_stderr,
         strip_temp_component, unescape_python_path, url_video_id, video_format_selector,
-        with_temp_component, ytdlp_selection_args,
+        with_temp_component, ytdlp_output_template, ytdlp_selection_args,
     };
     use crate::downloads::MediaDownloadOptions;
     use std::path::PathBuf;
@@ -1415,7 +1510,10 @@ mod tests {
 
     #[test]
     fn playlist_and_sizes() {
-        assert_eq!(parse_playlist_item("Downloading item 3 of 12"), Some((3, 12)));
+        assert_eq!(
+            parse_playlist_item("Downloading item 3 of 12"),
+            Some((3, 12))
+        );
         assert_eq!(parse_eta("01:02:03"), Some(3723));
         assert!(parse_leading_size("2.50MiB at").unwrap() > 2 * 1024 * 1024);
     }
@@ -1482,7 +1580,9 @@ mod tests {
         assert!(selector.contains("height<=1080"));
         assert!(selector.contains("ext=mp4"));
         let args = ytdlp_selection_args(&opts, true);
-        assert!(args.windows(2).any(|w| w[0] == "--merge-output-format" && w[1] == "mp4"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--merge-output-format" && w[1] == "mp4"));
     }
 
     #[test]
@@ -1494,8 +1594,55 @@ mod tests {
         };
         let args = ytdlp_selection_args(&opts, true);
         assert!(args.contains(&"-x".into()));
-        assert!(args.windows(2).any(|w| w[0] == "--audio-format" && w[1] == "flac"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--audio-format" && w[1] == "flac"));
         let no_ffmpeg = ytdlp_selection_args(&opts, false);
         assert!(!no_ffmpeg.contains(&"-x".into()));
+    }
+
+    #[test]
+    fn subtitle_args_follow_options() {
+        let opts = MediaDownloadOptions {
+            subtitles: "vtt".into(),
+            sub_langs: "es.*, en.*;rm -rf".into(),
+            auto_subs: false,
+            ..Default::default()
+        };
+        let args = super::ytdlp_subtitle_args(&opts, true);
+        assert!(args.windows(2).any(|w| w[0] == "--sub-langs" && w[1] == "es.*,en.*rm-rf"));
+        assert!(!args.contains(&"--write-auto-subs".into()));
+        assert!(args.windows(2).any(|w| w[0] == "--convert-subs" && w[1] == "vtt"));
+
+        let all = MediaDownloadOptions {
+            subtitles: "embed".into(),
+            sub_langs: "all".into(),
+            ..Default::default()
+        };
+        let args = super::ytdlp_subtitle_args(&all, true);
+        assert!(args.windows(2).any(|w| w[0] == "--sub-langs" && w[1] == "all"));
+        assert!(args.contains(&"--write-auto-subs".into()));
+        assert!(args.contains(&"--embed-subs".into()));
+
+        let audio = MediaDownloadOptions {
+            kind: "audio".into(),
+            subtitles: "srt".into(),
+            ..Default::default()
+        };
+        assert!(super::ytdlp_subtitle_args(&audio, true).is_empty());
+    }
+
+    #[test]
+    fn audio_quality_is_sanitized() {
+        assert_eq!(super::sanitize_audio_quality("320k"), "320K");
+        assert_eq!(super::sanitize_audio_quality("5"), "5");
+        assert_eq!(super::sanitize_audio_quality("99"), "0");
+        assert_eq!(super::sanitize_audio_quality("--exec"), "0");
+    }
+
+    #[test]
+    fn media_output_uses_title_folder() {
+        assert!(ytdlp_output_template(false).starts_with("%(title).180B/"));
+        assert!(ytdlp_output_template(true).starts_with("%(playlist_title|title).180B/"));
     }
 }

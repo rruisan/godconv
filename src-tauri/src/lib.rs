@@ -1,12 +1,17 @@
+mod archives;
 mod audio;
 mod downloads;
 mod ffmpeg;
 mod jobs;
 mod media;
+mod ocr_packs;
+mod paths;
 mod pgs_decode;
 mod pgs_ocr;
 mod probe;
+mod selective_storage;
 mod subs;
+mod tracks;
 mod types;
 
 use std::collections::HashMap;
@@ -63,7 +68,10 @@ async fn start_jobs(
         let cancelled = Arc::new(AtomicBool::new(false));
         let child = Arc::new(Mutex::new(None));
         {
-            let mut map = state.controls.lock().map_err(|_| "Estado interno bloqueado")?;
+            let mut map = state
+                .controls
+                .lock()
+                .map_err(|_| "Estado interno bloqueado")?;
             map.insert(
                 id.clone(),
                 JobControl {
@@ -107,7 +115,10 @@ async fn start_jobs(
 
 #[tauri::command]
 fn cancel_job(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let map = state.controls.lock().map_err(|_| "Estado interno bloqueado")?;
+    let map = state
+        .controls
+        .lock()
+        .map_err(|_| "Estado interno bloqueado")?;
     if let Some(ctrl) = map.get(&id) {
         ctrl.cancelled.store(true, Ordering::SeqCst);
         ffmpeg::kill_child(&ctrl.child);
@@ -138,11 +149,24 @@ pub fn run() {
             downloads::downloads_set_dir,
             downloads::downloads_add,
             downloads::torrent_add,
+            downloads::torrent_prepare,
+            downloads::torrent_prepare_status,
+            downloads::torrent_prepare_cancel,
+            downloads::torrent_commit,
             downloads::torrent_pause,
             downloads::torrent_start,
             downloads::torrent_forget,
             downloads::torrent_delete,
             downloads::torrent_set_files,
+            downloads::torrent_extract_tracks,
+            downloads::download_file_tracks,
+            downloads::downloads_ocr_decline,
+            ocr_packs::ocr_packs_status,
+            ocr_packs::ocr_packs_install,
+            ocr_packs::ocr_packs_for_files,
+            ocr_packs::ocr_packs_precheck,
+            ocr_packs::ocr_packs_cancel,
+            probe::probe_media_streams,
             media::media_pause,
             media::media_start,
             media::media_forget,
