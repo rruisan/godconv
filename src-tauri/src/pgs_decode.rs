@@ -115,7 +115,14 @@ fn build_frames_streaming(
             }
             0x14 => {
                 if let Some((id, pal)) = parse_palette(seg.payload) {
-                    palettes.insert(id, pal);
+                    // Dentro de una época, un PDS puede traer solo las entradas que cambian.
+                    palettes
+                        .entry(id)
+                        .or_insert_with(|| Palette {
+                            entries: HashMap::new(),
+                        })
+                        .entries
+                        .extend(pal.entries);
                 }
             }
             0x15 => {
@@ -260,7 +267,15 @@ fn decode_rle(data: &[u8], width: usize, height: usize) -> Vec<u8> {
             continue;
         }
         match b1 >> 6 {
-            0 => put_run(&mut out, &mut x, &mut y, width, height, (b1 & 0x3F) as usize, 0),
+            0 => put_run(
+                &mut out,
+                &mut x,
+                &mut y,
+                width,
+                height,
+                (b1 & 0x3F) as usize,
+                0,
+            ),
             1 => {
                 if i >= data.len() {
                     break;
@@ -276,7 +291,15 @@ fn decode_rle(data: &[u8], width: usize, height: usize) -> Vec<u8> {
                 }
                 let color = data[i];
                 i += 1;
-                put_run(&mut out, &mut x, &mut y, width, height, (b1 & 0x3F) as usize, color);
+                put_run(
+                    &mut out,
+                    &mut x,
+                    &mut y,
+                    width,
+                    height,
+                    (b1 & 0x3F) as usize,
+                    color,
+                );
             }
             _ => {
                 if i + 1 >= data.len() {
@@ -294,7 +317,15 @@ fn decode_rle(data: &[u8], width: usize, height: usize) -> Vec<u8> {
     out
 }
 
-fn put_run(out: &mut [u8], x: &mut usize, y: &mut usize, w: usize, h: usize, count: usize, color: u8) {
+fn put_run(
+    out: &mut [u8],
+    x: &mut usize,
+    y: &mut usize,
+    w: usize,
+    h: usize,
+    count: usize,
+    color: u8,
+) {
     for _ in 0..count {
         if *y >= h {
             return;
@@ -328,7 +359,9 @@ fn render_pcs(
     let mut max_x = 0usize;
     let mut max_y = 0usize;
     for obj in &pcs.objects {
-        let Some(buf) = objects.get(&obj.id) else { continue };
+        let Some(buf) = objects.get(&obj.id) else {
+            continue;
+        };
         let ow = buf.width as usize;
         let oh = buf.height as usize;
         if ow == 0 || oh == 0 {
@@ -342,8 +375,16 @@ fn render_pcs(
         if plane_h > 0 && oy >= plane_h {
             continue;
         }
-        let clip_w = if plane_w > 0 { ow.min(plane_w - ox) } else { ow };
-        let clip_h = if plane_h > 0 { oh.min(plane_h - oy) } else { oh };
+        let clip_w = if plane_w > 0 {
+            ow.min(plane_w - ox)
+        } else {
+            ow
+        };
+        let clip_h = if plane_h > 0 {
+            oh.min(plane_h - oy)
+        } else {
+            oh
+        };
         if clip_w == 0 || clip_h == 0 {
             continue;
         }
@@ -377,9 +418,12 @@ fn render_pcs(
                     continue;
                 }
                 let idx = indexed[py * ow + px];
-                let color = palette
-                    .and_then(|p| p.entries.get(&idx).copied())
-                    .unwrap_or([255, 255, 255, if idx == 0 { 0 } else { 255 }]);
+                // Una entrada que la paleta no define es transparente (así lo
+                // pinta cualquier reproductor); pintarla opaca tapa el texto.
+                let color = match palette {
+                    Some(p) => p.entries.get(&idx).copied().unwrap_or([0, 0, 0, 0]),
+                    None => [255, 255, 255, if idx == 0 { 0 } else { 255 }],
+                };
                 if color[3] == 0 {
                     continue;
                 }

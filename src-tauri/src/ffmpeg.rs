@@ -12,7 +12,12 @@ use tauri_plugin_shell::{process::Command, ShellExt};
 
 use crate::types::JobProgress;
 
-pub fn unique_output(dir: &std::path::Path, stem: &str, ext: &str, input: &std::path::Path) -> std::path::PathBuf {
+pub fn unique_output(
+    dir: &std::path::Path,
+    stem: &str,
+    ext: &str,
+    input: &std::path::Path,
+) -> std::path::PathBuf {
     let mut n = 0u32;
     loop {
         let name = if n == 0 {
@@ -70,7 +75,11 @@ pub fn resolve_bin_path(name: &str) -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
-pub async fn run_capture(app: &AppHandle, bin: &str, args: Vec<String>) -> Result<(Vec<u8>, Vec<u8>, i32), String> {
+pub async fn run_capture(
+    app: &AppHandle,
+    bin: &str,
+    args: Vec<String>,
+) -> Result<(Vec<u8>, Vec<u8>, i32), String> {
     let cmd = sidecar_or_path(app, bin)?;
     let output = cmd
         .args(args)
@@ -81,13 +90,85 @@ pub async fn run_capture(app: &AppHandle, bin: &str, args: Vec<String>) -> Resul
     Ok((output.stdout, output.stderr, code))
 }
 
-fn missing_tool_message(bin: &str, err: &str) -> String {
-    format!(
-        "No se pudo ejecutar {bin}. Coloca los sidecars o ejecuta: npm run fetch-ffmpeg\n{err}"
-    )
+/// Ejecuta ffmpeg informando de los ms de salida ya escritos; se puede cancelar.
+pub async fn run_ffmpeg_watch(
+    app: &AppHandle,
+    args: Vec<String>,
+    cancelled: &AtomicBool,
+    mut on_out_ms: impl FnMut(i64),
+) -> Result<(), String> {
+    let mut full: Vec<String> = [
+        "-hide_banner",
+        "-nostdin",
+        "-nostats",
+        "-loglevel",
+        "error",
+        "-progress",
+        "pipe:1",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    full.extend(args);
+
+    let cmd = sidecar_or_path(app, "ffmpeg")?;
+    let (mut rx, child) = cmd
+        .args(full)
+        .spawn()
+        .map_err(|e| missing_tool_message("ffmpeg", &e.to_string()))?;
+    let mut child = Some(child);
+    let mut stderr = String::new();
+
+    loop {
+        if cancelled.load(Ordering::SeqCst) {
+            if let Some(child) = child.take() {
+                let _ = child.kill();
+            }
+            return Err("Cancelado".into());
+        }
+        let event = match tokio::time::timeout(Duration::from_millis(250), rx.recv()).await {
+            Ok(Some(event)) => event,
+            Ok(None) => break,
+            Err(_) => continue,
+        };
+        match event {
+            CommandEvent::Stdout(bytes) => {
+                for line in String::from_utf8_lossy(&bytes).lines() {
+                    if let Some(us) = parse_out_time_us(line).filter(|us| *us > 0) {
+                        on_out_ms(us / 1000);
+                    }
+                }
+            }
+            CommandEvent::Stderr(bytes) => {
+                stderr.push_str(&String::from_utf8_lossy(&bytes));
+                stderr.push('\n');
+                if stderr.len() > 64 * 1024 {
+                    let cut = stderr.len() - 32 * 1024;
+                    let cut = (cut..stderr.len())
+                        .find(|i| stderr.is_char_boundary(*i))
+                        .unwrap_or(0);
+                    stderr.drain(..cut);
+                }
+            }
+            CommandEvent::Terminated(payload) => {
+                return if payload.code == Some(0) {
+                    Ok(())
+                } else {
+                    Err(useful_ffmpeg_error(&stderr))
+                };
+            }
+            CommandEvent::Error(err) => return Err(err),
+            _ => {}
+        }
+    }
+    Err(useful_ffmpeg_error(&stderr))
 }
 
-pub fn useful_ffmpeg_error(stderr: &str) -> String {
+fn missing_tool_message(bin: &str, err: &str) -> String {
+    format!("No se pudo ejecutar {bin}. Coloca los sidecars o ejecuta: npm run fetch-ffmpeg\n{err}")
+}
+
+pub(crate) fn useful_ffmpeg_error(stderr: &str) -> String {
     let lines: Vec<&str> = stderr
         .lines()
         .map(str::trim)
@@ -187,7 +268,14 @@ pub async fn run_ffmpeg_progress(
         let stop_poll = stop_poll.clone();
         let progress_path = progress_path.clone();
         thread::spawn(move || {
-            poll_progress_file(app, job_id, duration_ms, progress_path, cancelled, stop_poll)
+            poll_progress_file(
+                app,
+                job_id,
+                duration_ms,
+                progress_path,
+                cancelled,
+                stop_poll,
+            )
         })
     };
 
@@ -337,7 +425,11 @@ fn read_progress_snapshot(path: &PathBuf) -> Option<ProgressSnap> {
             saw_any = true;
         }
     }
-    saw_any.then_some(ProgressSnap { out_us, speed, ended })
+    saw_any.then_some(ProgressSnap {
+        out_us,
+        speed,
+        ended,
+    })
 }
 
 fn parse_speed(line: &str) -> Option<f32> {

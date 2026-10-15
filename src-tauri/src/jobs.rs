@@ -73,19 +73,14 @@ pub async fn run_job(
     let probe = probe_path(&app, &input).await;
     let result = if mode == "audio" {
         convert_audio(
-            &app,
-            &id,
-            &input,
-            &output,
-            &format,
-            &quality,
-            &probe,
-            cancelled,
-            child,
+            &app, &id, &input, &output, &format, &quality, &probe, cancelled, child,
         )
         .await
     } else {
-        convert_subs(&app, &id, &input, &output, &format, &probe, cancelled, child).await
+        convert_subs(
+            &app, &id, &input, &output, &format, &probe, cancelled, child,
+        )
+        .await
     };
 
     match result {
@@ -170,20 +165,34 @@ async fn convert_subs(
         if cancelled.load(Ordering::SeqCst) {
             return Err("Cancelado".into());
         }
-        emit_job_progress(app, id, 3.0, 0, 0, Some("Decodificando PGS…"));
-        let app_ocr = app.clone();
-        let id_ocr = id.to_string();
+        emit_job_progress(app, id, 3.0, 0, 0, Some(crate::pgs_ocr::STAGE_DECODE));
         let duration_ms = probe.duration_ms;
-        let language_hint = input.to_string();
+        let text_lang = crate::ocr_packs::bitmap_sub_language(app, input).await;
+        let language = crate::pgs_ocr::resolve_language(
+            text_lang.as_deref(),
+            &crate::pgs_ocr::installed_languages(),
+        );
+        let Some(engine_tag) = language.engine_tag().map(ToOwned::to_owned) else {
+            return Err(match &language {
+                crate::pgs_ocr::OcrLanguage::Missing { wanted }
+                    if crate::ocr_packs::is_installable(wanted) =>
+                {
+                    "Falta el paquete OCR de este idioma; conviértelo de nuevo e instálalo cuando la app lo pida."
+                        .into()
+                }
+                _ => "Windows no tiene OCR para el idioma de estos subtítulos.".into(),
+            });
+        };
+        let emitter = crate::pgs_ocr::JobEmitter::new(app, id, duration_ms);
         let cancelled_ocr = cancelled.clone();
         let cues = tauri::async_runtime::spawn_blocking(move || {
             crate::pgs_ocr::ocr_sup_to_cues(
-                &app_ocr,
-                &id_ocr,
                 &sup_bytes,
                 duration_ms,
                 &cancelled_ocr,
-                &language_hint,
+                &engine_tag,
+                text_lang.as_deref(),
+                &|percent, encoded_ms, stage, force| emitter.emit(percent, encoded_ms, stage, force),
             )
         })
         .await
@@ -204,7 +213,9 @@ async fn convert_subs(
         return Err("Cancelado".into());
     }
 
-    let sniff_ext = if source_text.starts_with(b"[Script Info]") || source_text.windows(12).any(|w| w == b"[Events]") {
+    let sniff_ext = if source_text.starts_with(b"[Script Info]")
+        || source_text.windows(12).any(|w| w == b"[Events]")
+    {
         "ass".to_string()
     } else {
         ext
@@ -265,9 +276,19 @@ async fn extract_subs_to_bytes(
         "srt".into(),
         tmp.to_string_lossy().into_owned(),
     ];
-    match run_ffmpeg_progress(app, args, probe.duration_ms, id, cancelled.clone(), child.clone()).await {
+    match run_ffmpeg_progress(
+        app,
+        args,
+        probe.duration_ms,
+        id,
+        cancelled.clone(),
+        child.clone(),
+    )
+    .await
+    {
         Ok(()) => {
-            let bytes = std::fs::read(&tmp).map_err(|e| format!("No se pudo leer el subtítulo extraído: {e}"))?;
+            let bytes = std::fs::read(&tmp)
+                .map_err(|e| format!("No se pudo leer el subtítulo extraído: {e}"))?;
             let _ = std::fs::remove_file(&tmp);
             Ok(bytes)
         }
@@ -296,7 +317,8 @@ async fn extract_subs_to_bytes(
 
 fn finalize(tmp: std::path::PathBuf, output: &Path) -> Result<(), String> {
     if let Some(parent) = output.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
     }
     if output.exists() {
         let _ = std::fs::remove_file(output);

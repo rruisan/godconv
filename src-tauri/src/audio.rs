@@ -23,9 +23,13 @@ pub fn output_ext(format: &str) -> Result<&'static str, String> {
 }
 
 pub fn encode_args(format: &str, quality: &str) -> Result<Vec<String>, String> {
+    encode_args_mapped(format, quality, "0:a:0")
+}
+
+pub fn encode_args_mapped(format: &str, quality: &str, map: &str) -> Result<Vec<String>, String> {
     let format = format.to_lowercase();
     let quality = quality.to_lowercase();
-    let mut args = vec!["-vn".into(), "-map".into(), "0:a:0".into()];
+    let mut args = vec!["-vn".into(), "-sn".into(), "-map".into(), map.to_string()];
 
     match format.as_str() {
         "mp3" => {
@@ -48,17 +52,32 @@ pub fn encode_args(format: &str, quality: &str) -> Result<Vec<String>, String> {
         }
         "flac" => {
             let level = if quality == "media" { "5" } else { "8" };
-            args.extend(["-c:a".into(), "flac".into(), "-compression_level".into(), level.into()]);
+            args.extend([
+                "-c:a".into(),
+                "flac".into(),
+                "-compression_level".into(),
+                level.into(),
+            ]);
         }
         "aac" | "m4a" => {
-            args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), bitrate(&quality, "256k", "160k", "320k")]);
+            args.extend([
+                "-c:a".into(),
+                "aac".into(),
+                "-b:a".into(),
+                bitrate(&quality, "256k", "160k", "320k"),
+            ]);
         }
         "ogg" => {
             let q = if quality == "media" { "4" } else { "7" };
             args.extend(["-c:a".into(), "libvorbis".into(), "-q:a".into(), q.into()]);
         }
         "opus" => {
-            args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), bitrate(&quality, "160k", "96k", "192k")]);
+            args.extend([
+                "-c:a".into(),
+                "libopus".into(),
+                "-b:a".into(),
+                bitrate(&quality, "160k", "96k", "192k"),
+            ]);
         }
         "aiff" | "aif" => {
             args.extend(["-c:a".into(), "pcm_s16be".into()]);
@@ -77,10 +96,20 @@ pub fn encode_args(format: &str, quality: &str) -> Result<Vec<String>, String> {
             ]);
         }
         "ac3" => {
-            args.extend(["-c:a".into(), "ac3".into(), "-b:a".into(), bitrate(&quality, "640k", "384k", "640k")]);
+            args.extend([
+                "-c:a".into(),
+                "ac3".into(),
+                "-b:a".into(),
+                bitrate(&quality, "640k", "384k", "640k"),
+            ]);
         }
         "eac3" => {
-            args.extend(["-c:a".into(), "eac3".into(), "-b:a".into(), bitrate(&quality, "768k", "384k", "1024k")]);
+            args.extend([
+                "-c:a".into(),
+                "eac3".into(),
+                "-b:a".into(),
+                bitrate(&quality, "768k", "384k", "1024k"),
+            ]);
         }
         "amr" => {
             args.extend([
@@ -98,7 +127,12 @@ pub fn encode_args(format: &str, quality: &str) -> Result<Vec<String>, String> {
             args.extend(["-c:a".into(), "pcm_s16le".into()]);
         }
         "mka" => {
-            args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), bitrate(&quality, "160k", "96k", "192k")]);
+            args.extend([
+                "-c:a".into(),
+                "libopus".into(),
+                "-b:a".into(),
+                bitrate(&quality, "160k", "96k", "192k"),
+            ]);
         }
         "mp2" => {
             args.extend([

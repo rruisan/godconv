@@ -95,7 +95,11 @@ fn parse_srt(text: &str) -> Vec<Cue> {
     let mut cues = Vec::new();
     let blocks = text.replace("\r\n", "\n").replace('\r', "\n");
     for block in blocks.split("\n\n") {
-        let lines: Vec<&str> = block.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+        let lines: Vec<&str> = block
+            .lines()
+            .map(str::trim_end)
+            .filter(|l| !l.is_empty())
+            .collect();
         if lines.is_empty() {
             continue;
         }
@@ -109,7 +113,11 @@ fn parse_srt(text: &str) -> Vec<Cue> {
         if let Some((start, end)) = parse_arrow_times(lines[idx]) {
             let text = lines[idx + 1..].join("\n");
             if !text.is_empty() {
-                cues.push(Cue { start_ms: start, end_ms: end, text });
+                cues.push(Cue {
+                    start_ms: start,
+                    end_ms: end,
+                    text,
+                });
             }
         }
     }
@@ -120,7 +128,12 @@ fn parse_vtt(text: &str) -> Vec<Cue> {
     let cleaned = text
         .replace("\r\n", "\n")
         .lines()
-        .filter(|l| !l.starts_with("WEBVTT") && !l.starts_with("NOTE") && !l.starts_with("STYLE") && !l.starts_with("KIND"))
+        .filter(|l| {
+            !l.starts_with("WEBVTT")
+                && !l.starts_with("NOTE")
+                && !l.starts_with("STYLE")
+                && !l.starts_with("KIND")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     parse_srt(&cleaned)
@@ -168,8 +181,14 @@ fn parse_ass(text: &str) -> Vec<Cue> {
         let start = parse_ass_time(parts[1].trim());
         let end = parse_ass_time(parts[2].trim());
         if let (Some(start), Some(end)) = (start, end) {
-            let text = strip_ass_tags(parts[9]).replace("\\N", "\n").replace("\\n", "\n");
-            cues.push(Cue { start_ms: start, end_ms: end, text });
+            let text = strip_ass_tags(parts[9])
+                .replace("\\N", "\n")
+                .replace("\\n", "\n");
+            cues.push(Cue {
+                start_ms: start,
+                end_ms: end,
+                text,
+            });
         }
     }
     cues
@@ -221,11 +240,19 @@ fn parse_microdvd(text: &str) -> Vec<Cue> {
             continue;
         }
         let rest = &line[1..];
-        let Some((start_s, rest)) = rest.split_once('}') else { continue };
+        let Some((start_s, rest)) = rest.split_once('}') else {
+            continue;
+        };
         let rest = rest.strip_prefix('{').unwrap_or(rest);
-        let Some((end_s, text)) = rest.split_once('}') else { continue };
-        let Ok(start_f) = start_s.parse::<f64>() else { continue };
-        let Ok(end_f) = end_s.parse::<f64>() else { continue };
+        let Some((end_s, text)) = rest.split_once('}') else {
+            continue;
+        };
+        let Ok(start_f) = start_s.parse::<f64>() else {
+            continue;
+        };
+        let Ok(end_f) = end_s.parse::<f64>() else {
+            continue;
+        };
         cues.push(Cue {
             start_ms: ((start_f / FPS) * 1000.0).round() as i64,
             end_ms: ((end_f / FPS) * 1000.0).round() as i64,
@@ -278,11 +305,17 @@ fn parse_sbv(text: &str) -> Vec<Cue> {
     for block in blocks.split("\n\n") {
         let mut lines = block.lines().filter(|l| !l.trim().is_empty());
         let Some(times) = lines.next() else { continue };
-        let Some((start_s, end_s)) = times.split_once(',') else { continue };
+        let Some((start_s, end_s)) = times.split_once(',') else {
+            continue;
+        };
         if let (Some(start), Some(end)) = (parse_timestamp(start_s), parse_timestamp(end_s)) {
             let text = lines.collect::<Vec<_>>().join("\n");
             if !text.is_empty() {
-                cues.push(Cue { start_ms: start, end_ms: end, text });
+                cues.push(Cue {
+                    start_ms: start,
+                    end_ms: end,
+                    text,
+                });
             }
         }
     }
@@ -295,13 +328,19 @@ fn parse_ttml(text: &str) -> Vec<Cue> {
     let mut search = 0;
     while let Some(rel) = lower[search..].find("<p") {
         let start_tag = search + rel;
-        let Some(tag_end_rel) = text[start_tag..].find('>') else { break };
+        let Some(tag_end_rel) = text[start_tag..].find('>') else {
+            break;
+        };
         let tag = &text[start_tag..start_tag + tag_end_rel];
         let begin = attr(tag, "begin").and_then(|v| parse_ttml_time(&v));
         let end = attr(tag, "end")
             .and_then(|v| parse_ttml_time(&v))
             .or_else(|| {
-                begin.and_then(|b| attr(tag, "dur").and_then(|d| parse_ttml_time(&d)).map(|d| b + d))
+                begin.and_then(|b| {
+                    attr(tag, "dur")
+                        .and_then(|d| parse_ttml_time(&d))
+                        .map(|d| b + d)
+                })
             });
         let content_start = start_tag + tag_end_rel + 1;
         let close = text[content_start..]
@@ -462,7 +501,12 @@ fn write_microdvd(cues: &[Cue]) -> String {
     for cue in cues {
         let start = ((cue.start_ms as f64 / 1000.0) * FPS).round() as i64;
         let end = ((cue.end_ms as f64 / 1000.0) * FPS).round() as i64;
-        out.push_str(&format!("{{{}}}{{{}}}{}\n", start, end, cue.text.replace('\n', "|")));
+        out.push_str(&format!(
+            "{{{}}}{{{}}}{}\n",
+            start,
+            end,
+            cue.text.replace('\n', "|")
+        ));
     }
     out
 }
