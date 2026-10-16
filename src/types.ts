@@ -181,6 +181,8 @@ export interface DownloadItem {
   extractStage?: string | null;
   extractVideo?: number | null;
   extractVideos?: number | null;
+  /** Avance (0-100) del paso de extracción en curso. */
+  extractStepPercent?: number | null;
   extractNotes?: string[];
   /** Paquetes OCR que faltan; la extracción espera (`needs_ocr`) a que el usuario decida. */
   extractOcrOffer?: OcrPackOffer[];

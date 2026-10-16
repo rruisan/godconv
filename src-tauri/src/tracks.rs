@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,13 +25,27 @@ pub struct ExtractOutcome {
 }
 
 /// Estado compartido entre un trabajo de extracción y la cola de descargas.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ExtractControl {
     stage: Arc<Mutex<Option<String>>>,
     cancelled: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
     /// Vídeo en curso (1-based) y total de la tanda.
     videos: Arc<(AtomicU32, AtomicU32)>,
+    /// Avance (0-100) del paso en curso; -1 si el paso no lo da.
+    step_percent: Arc<AtomicI32>,
+}
+
+impl Default for ExtractControl {
+    fn default() -> Self {
+        Self {
+            stage: Arc::default(),
+            cancelled: Arc::default(),
+            active: Arc::default(),
+            videos: Arc::default(),
+            step_percent: Arc::new(AtomicI32::new(-1)),
+        }
+    }
 }
 
 pub struct ActiveGuard(Arc<AtomicBool>);
@@ -48,9 +62,24 @@ impl ExtractControl {
     }
 
     pub fn set_stage(&self, stage: impl Into<String>) {
+        self.step_percent.store(-1, Ordering::Relaxed);
         if let Ok(mut slot) = self.stage.lock() {
             *slot = Some(stage.into());
         }
+    }
+
+    /// Etapa con su avance: el texto lleva el porcentaje y además queda como número.
+    pub fn set_stage_percent(&self, what: &str, percent: u32) {
+        let percent = percent.min(100);
+        if let Ok(mut slot) = self.stage.lock() {
+            *slot = Some(format!("{what} · {percent}%"));
+        }
+        self.step_percent.store(percent as i32, Ordering::Relaxed);
+    }
+
+    /// Avance del paso en curso, si se conoce.
+    pub fn step_percent(&self) -> Option<u32> {
+        u32::try_from(self.step_percent.load(Ordering::Relaxed)).ok()
     }
 
     pub fn set_videos(&self, current: u32, total: u32) {
@@ -625,7 +654,7 @@ async fn run_jobs(
         let what = format!("{}separando {n} pistas", ctx.prefix);
         ctx.ctl.set_stage(what.clone());
         match run_ffmpeg_watch(ctx.app, args, &ctx.ctl.cancelled, |ms| {
-            ctx.ctl.set_stage(with_percent(&what, ms, duration_ms));
+            set_progress(ctx.ctl, &what, ms, duration_ms);
         })
         .await
         {
@@ -679,7 +708,7 @@ async fn run_single(
     let mut args = input_args(ctx.video);
     args.extend(output_args.iter().cloned());
     run_ffmpeg_watch(ctx.app, args, &ctx.ctl.cancelled, |ms| {
-        ctx.ctl.set_stage(with_percent(what, ms, duration_ms));
+        set_progress(ctx.ctl, what, ms, duration_ms);
     })
     .await
 }
@@ -741,7 +770,7 @@ async fn finish_job(
                     &|pct, _, _, _| {
                         let pct = pct.clamp(0.0, 100.0) as u32;
                         if last.swap(pct, Ordering::Relaxed) != pct {
-                            ctl.set_stage(format!("{what} · {pct}%"));
+                            ctl.set_stage_percent(&what, pct);
                         }
                     },
                 )
@@ -771,13 +800,13 @@ async fn finish_job(
     }
 }
 
-fn with_percent(what: &str, out_ms: i64, duration_ms: Option<i64>) -> String {
+fn set_progress(ctl: &ExtractControl, what: &str, out_ms: i64, duration_ms: Option<i64>) {
     match duration_ms.filter(|d| *d > 0) {
         Some(total) => {
             let pct = ((out_ms as f64 / total as f64) * 100.0).clamp(0.0, 99.0) as u32;
-            format!("{what} · {pct}%")
+            ctl.set_stage_percent(what, pct);
         }
-        None => what.to_string(),
+        None => ctl.set_stage(what),
     }
 }
 

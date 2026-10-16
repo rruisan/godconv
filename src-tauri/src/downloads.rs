@@ -562,6 +562,8 @@ pub struct DownloadItem {
     /// Vídeo en curso y total de la extracción en marcha.
     pub extract_video: Option<u32>,
     pub extract_videos: Option<u32>,
+    /// Avance (0-100) del paso de extracción en curso.
+    pub extract_step_percent: Option<u32>,
     #[serde(default)]
     pub extract_notes: Vec<String>,
     #[serde(default)]
@@ -1038,6 +1040,7 @@ fn map_item(details: TorrentDetailsResponse) -> DownloadItem {
         extract_stage: None,
         extract_video: None,
         extract_videos: None,
+        extract_step_percent: None,
         extract_notes: Vec::new(),
         extract_ocr_offer: Vec::new(),
         extract_ocr_suggest: Vec::new(),
@@ -1072,6 +1075,7 @@ fn apply_extract(item: &mut DownloadItem, extracts: &HashMap<String, TorrentExtr
             item.extract_video = Some(current);
             item.extract_videos = Some(total);
         }
+        item.extract_step_percent = rec.control.as_ref().and_then(|ctl| ctl.step_percent());
     }
 }
 
@@ -2827,6 +2831,7 @@ mod tests {
             extract_stage: None,
             extract_video: None,
             extract_videos: None,
+            extract_step_percent: None,
             extract_notes: Vec::new(),
             extract_ocr_offer: Vec::new(),
             extract_ocr_suggest: Vec::new(),
