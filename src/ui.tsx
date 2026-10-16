@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { IconChevronDown, IconFolder, IconX } from "./icons";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
 
 const BUTTON_BASE =
   "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40";
@@ -11,6 +11,7 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
   secondary: "border border-line-strong bg-field text-ink hover:bg-hover disabled:hover:bg-field",
   ghost: "text-mute hover:bg-hover hover:text-ink disabled:hover:bg-transparent disabled:hover:text-mute",
   danger: "text-danger hover:bg-danger/10 disabled:hover:bg-transparent",
+  destructive: "bg-danger font-semibold text-white hover:brightness-110",
 };
 
 const BUTTON_SIZE = {

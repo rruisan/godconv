@@ -54,7 +54,6 @@ import {
   IconCopy,
   IconDownload,
   IconFolder,
-  IconListRemove,
   IconPanel,
   IconPause,
   IconPlay,
@@ -64,6 +63,9 @@ import {
   IconX,
 } from "./icons";
 import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
   EmptyState,
   MessageBar,
   PopupMenu,
@@ -156,6 +158,8 @@ export function DownloadsView({ active }: Props) {
   );
   const [menu, setMenu] = useState<MenuState>(null);
   const [pickerSource, setPickerSource] = useState<string | null>(null);
+  const [removeTargets, setRemoveTargets] = useState<DownloadItem[] | null>(null);
+  const [removeDisk, setRemoveDisk] = useState(false);
   const [pickerQueued, setPickerQueued] = useState(0);
   const [ocrPrompt, setOcrPrompt] = useState<OcrPrompt | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -487,13 +491,17 @@ export function DownloadsView({ active }: Props) {
     await refresh();
   };
 
-  const confirmRemove = (targets: DownloadItem[], withData: boolean) => {
+  const confirmRemove = (targets: DownloadItem[]) => {
     if (targets.length === 0) return;
-    const what = targets.length === 1 ? `«${targets[0]!.name}»` : `${targets.length} descargas`;
-    const message = withData
-      ? `¿Borrar ${what} y sus archivos del disco?`
-      : `¿Quitar ${what} de la lista? Los archivos se quedan en el disco.`;
-    if (window.confirm(message)) void runAction(withData ? "delete" : "forget", targets);
+    setRemoveDisk(false);
+    setRemoveTargets(targets);
+  };
+
+  const commitRemove = () => {
+    const targets = removeTargets;
+    if (!targets) return;
+    setRemoveTargets(null);
+    void runAction(removeDisk ? "delete" : "forget", targets);
   };
 
   const toggleFile = async (item: DownloadItem, index: number, included: boolean) => {
@@ -714,16 +722,10 @@ export function DownloadsView({ active }: Props) {
       { kind: "separator" },
       {
         kind: "item",
-        label: "Quitar de la lista",
-        icon: <IconListRemove className="h-3.5 w-3.5" />,
-        onSelect: () => confirmRemove(targets, false),
-      },
-      {
-        kind: "item",
-        label: "Borrar con archivos",
+        label: "Quitar…",
         icon: <IconTrash className="h-3.5 w-3.5" />,
         danger: true,
-        onSelect: () => confirmRemove(targets, true),
+        onSelect: () => confirmRemove(targets),
       },
     );
     setMenu({ x: event.clientX, y: event.clientY, entries });
@@ -840,19 +842,12 @@ export function DownloadsView({ active }: Props) {
         />
         <Divider />
         <ToolButton
-          icon={<IconListRemove className="h-3.5 w-3.5" />}
-          label="Quitar"
-          title="Quitar de la lista (los archivos se quedan en el disco)"
-          disabled={selectedItems.length === 0}
-          onClick={() => confirmRemove(selectedItems, false)}
-        />
-        <ToolButton
           icon={<IconTrash className="h-3.5 w-3.5" />}
-          label="Borrar"
-          title="Borrar de la lista y del disco"
+          label="Quitar"
+          title="Quitar de la lista; te pregunta si también borrar los archivos del disco"
           danger
           disabled={selectedItems.length === 0}
-          onClick={() => confirmRemove(selectedItems, true)}
+          onClick={() => confirmRemove(selectedItems)}
         />
         <div className="ml-auto flex items-center gap-1.5 pl-2">
           <Select
@@ -923,7 +918,7 @@ export function DownloadsView({ active }: Props) {
           onOpen={openFolder}
           onRowMenu={openRowMenu}
           onHeaderMenu={openColumnsMenu}
-          onDeleteKey={() => confirmRemove(selectedItems, false)}
+          onDeleteKey={() => confirmRemove(selectedItems)}
           empty={
             items.length === 0 ? (
               <EmptyState icon={<IconDownload className="h-6 w-6" />} title="Todavía no hay descargas">
@@ -1023,6 +1018,49 @@ export function DownloadsView({ active }: Props) {
           entries={menu.entries === "columns" ? columns.menuEntries : menu.entries}
           onClose={() => setMenu(null)}
         />
+      ) : null}
+
+      {removeTargets ? (
+        <Dialog labelledBy="remove-title" className="max-w-md">
+          <DialogHeader
+            id="remove-title"
+            title="Quitar de la lista"
+            subtitle={
+              removeTargets.length === 1 ? removeTargets[0]!.name : `${removeTargets.length} descargas`
+            }
+          />
+          <div className="px-5 pb-5 text-[13px] leading-relaxed text-mute">
+            <label className="flex items-start gap-2 text-ink">
+              <input
+                type="checkbox"
+                autoFocus
+                checked={removeDisk}
+                onChange={(event) => setRemoveDisk(event.target.checked)}
+                className="mt-1 accent-accent"
+              />
+              <span>
+                Borrar también los archivos del disco
+                <span className="mt-0.5 block text-xs text-faint">
+                  {removeDisk
+                    ? "Se eliminan de la lista y del disco. No se puede deshacer."
+                    : "Los archivos se quedan en el disco."}
+                </span>
+              </span>
+            </label>
+          </div>
+          <DialogFooter>
+            <button type="button" onClick={() => setRemoveTargets(null)} className={buttonClass("secondary", "md")}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={commitRemove}
+              className={buttonClass("destructive", "md")}
+            >
+              {removeDisk ? "Quitar y borrar" : "Quitar"}
+            </button>
+          </DialogFooter>
+        </Dialog>
       ) : null}
 
       {pickerSource ? (
