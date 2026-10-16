@@ -263,6 +263,15 @@ pub async fn extract_tracks_from_videos(
         } else {
             String::new()
         };
+        let nested = total > 1;
+        let mut video_path = video.to_path_buf();
+        if nested {
+            match move_into_own_dir(video) {
+                Ok(moved) => video_path = moved,
+                Err(err) => errors.push(format!("{}: {err}", video.display())),
+            }
+        }
+        let video = &video_path;
         let ctx = VideoCtx {
             app,
             video: video.as_path(),
@@ -270,6 +279,7 @@ pub async fn extract_tracks_from_videos(
             ctl,
             prefix: &prefix,
             installed_ocr: &installed_ocr,
+            nested,
         };
         let name = video
             .file_name()
@@ -307,6 +317,14 @@ struct VideoCtx<'a> {
     ctl: &'a ExtractControl,
     prefix: &'a str,
     installed_ocr: &'a [String],
+    /// Varios vídeos en la misma tanda: cada uno deja sus pistas en una subcarpeta.
+    nested: bool,
+}
+
+impl VideoCtx<'_> {
+    fn track_path(&self, track: &TrackInfo, ext: &str, used: &mut HashSet<String>) -> PathBuf {
+        unique_track_path_in(self.video, self.nested, track, ext, used)
+    }
 }
 
 enum Step {
@@ -367,6 +385,15 @@ async fn extract_one(
         return Ok((Vec::new(), errors));
     }
 
+    if ctx.nested {
+        for job in &jobs {
+            if let Some(dir) = job.output.parent() {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+            }
+        }
+    }
+
     let results = run_jobs(ctx, &mut jobs, duration_ms).await;
     if ctx.ctl.is_cancelled() {
         cleanup(&jobs);
@@ -413,13 +440,12 @@ fn plan_job(
     notes: &mut Notes,
 ) -> Result<TrackJob, String> {
     let map = format!("0:{}", track.index);
-    let video = ctx.video;
     let plan = ctx.plan;
 
     if track.kind == "audio" {
         if plan.audio_original() {
             let ext = output_ext(&track).unwrap_or("mka");
-            let output = unique_track_path(video, &track, ext, used);
+            let output = ctx.track_path(&track, ext, used);
             let tmp = tmp_beside(&output);
             let mut args = copy_args(&map, "a");
             if needs_aac_bsf(&track.codec) && ext == "m4a" {
@@ -427,7 +453,7 @@ fn plan_job(
             }
             args.extend(muxer_args(ext, &tmp));
             let fallback = (ext != "mka").then(|| {
-                let alt = unique_track_path(video, &track, "mka", used);
+                let alt = ctx.track_path(&track, "mka", used);
                 let alt_tmp = tmp_beside(&alt);
                 let mut alt_args = copy_args(&map, "a");
                 alt_args.extend(muxer_args("mka", &alt_tmp));
@@ -443,7 +469,7 @@ fn plan_job(
             });
         }
         let ext = audio::output_ext(&plan.audio)?;
-        let output = unique_track_path(video, &track, ext, used);
+        let output = ctx.track_path(&track, ext, used);
         let tmp = tmp_beside(&output);
         let mut args = audio::encode_args_mapped(&plan.audio, &plan.audio_quality, &map)?;
         args.extend([
@@ -490,7 +516,7 @@ fn plan_job(
         };
         if let Some(engine) = engine {
             let format = plan.subs.clone();
-            let output = unique_track_path(video, &track, subs::output_ext(&format)?, used);
+            let output = ctx.track_path(&track, subs::output_ext(&format)?, used);
             let tmp = output.with_extension("godtmp.sup");
             let mut args = copy_args(&map, "s");
             args.extend(muxer_args("sup", &tmp));
@@ -507,7 +533,7 @@ fn plan_job(
             notes.vobsub += 1;
         }
         let ext = if is_pgs { "sup" } else { "mks" };
-        let output = unique_track_path(video, &track, ext, used);
+        let output = ctx.track_path(&track, ext, used);
         let tmp = tmp_beside(&output);
         let mut args = copy_args(&map, "s");
         args.extend(muxer_args(ext, &tmp));
@@ -527,7 +553,7 @@ fn plan_job(
             // mov_text y similares no tienen muxer propio: se pasan a SRT.
             None => ("srt", "srt"),
         };
-        let output = unique_track_path(video, &track, ext, used);
+        let output = ctx.track_path(&track, ext, used);
         let tmp = tmp_beside(&output);
         let mut args = sub_args(&map, codec);
         args.extend(muxer_args(ext, &tmp));
@@ -543,7 +569,7 @@ fn plan_job(
 
     let format = plan.subs.clone();
     let ext = subs::output_ext(&format)?;
-    let output = unique_track_path(video, &track, ext, used);
+    let output = ctx.track_path(&track, ext, used);
     if let Some(codec) = ffmpeg_sub_codec(&format) {
         let tmp = tmp_beside(&output);
         let mut args = sub_args(&map, codec);
@@ -719,7 +745,7 @@ async fn finish_job(
                 Err(_) if ctx.ctl.is_cancelled() => Err(CANCELLED.into()),
                 Err(err) => {
                     // Sin texto reconocible (p. ej. solo carteles), el original sigue valiendo.
-                    let sup = unique_track_path(ctx.video, &job.track, "sup", used);
+                    let sup = ctx.track_path(&job.track, "sup", used);
                     finalize(&job.tmp, &sup)?;
                     notes.ocr_failed.push(format!(
                         "{}: el OCR falló ({err}); se guardó la imagen original (.sup).",
@@ -832,14 +858,16 @@ fn remove_stale_temps(video: &Path) {
     else {
         return;
     };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(stem) && name.contains(".godtmp.") {
-            let _ = std::fs::remove_file(entry.path());
+    for dir in [dir.to_path_buf(), dir.join(stem)] {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(stem) && name.contains(".godtmp.") {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
     }
 }
@@ -982,8 +1010,48 @@ fn track_basename(stem: &str, track: &TrackInfo) -> String {
 }
 
 /// Pistas repetidas (tres subtítulos `eng` sin título) → `.eng`, `.eng.2`, `.eng.3`.
+#[cfg(test)]
 fn unique_track_path(
     video: &Path,
+    track: &TrackInfo,
+    ext: &str,
+    used: &mut HashSet<String>,
+) -> PathBuf {
+    unique_track_path_in(video, false, track, ext, used)
+}
+
+/// Carpeta propia del vídeo: `<carpeta>/<nombre del vídeo>/` (o la actual si ya está dentro).
+fn nested_dir(video: &Path) -> PathBuf {
+    let parent = video.parent().unwrap_or(Path::new(""));
+    let stem = video.file_stem().unwrap_or_default();
+    if parent.file_name() == Some(stem) {
+        parent.to_path_buf()
+    } else {
+        parent.join(stem)
+    }
+}
+
+/// Mueve el vídeo a su carpeta propia, junto a las pistas extraídas.
+fn move_into_own_dir(video: &Path) -> Result<PathBuf, String> {
+    let dir = nested_dir(video);
+    let Some(name) = video.file_name() else {
+        return Ok(video.to_path_buf());
+    };
+    let dest = dir.join(name);
+    if dest == video {
+        return Ok(dest);
+    }
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+    std::fs::rename(video, &dest)
+        .map(|_| dest)
+        .map_err(|e| format!("No se pudo mover el vídeo: {e}"))
+}
+
+/// Con `nested`, las pistas van a `<carpeta del vídeo>/<nombre del vídeo>/`.
+fn unique_track_path_in(
+    video: &Path,
+    nested: bool,
     track: &TrackInfo,
     ext: &str,
     used: &mut HashSet<String>,
@@ -993,18 +1061,23 @@ fn unique_track_path(
         .and_then(|s| s.to_str())
         .unwrap_or("pista");
     let base = track_basename(stem, track);
+    let target_dir = if nested {
+        nested_dir(video)
+    } else {
+        video.parent().unwrap_or(Path::new("")).to_path_buf()
+    };
     for n in 1..10_000u32 {
         let name = if n == 1 {
             format!("{base}.{ext}")
         } else {
             format!("{base}.{n}.{ext}")
         };
-        let candidate = video.with_file_name(&name);
+        let candidate = target_dir.join(&name);
         if used.insert(candidate.to_string_lossy().to_lowercase()) {
             return candidate;
         }
     }
-    video.with_file_name(format!("{base}.{}.{ext}", uuid::Uuid::new_v4()))
+    target_dir.join(format!("{base}.{}.{ext}", uuid::Uuid::new_v4()))
 }
 
 fn lang_label(track: &TrackInfo) -> String {
