@@ -9,7 +9,24 @@ export const STATUS_LABEL: Record<string, string> = {
   paused: "Pausado",
   done: "Completado",
   error: "Error",
+  missing: "Archivos no encontrados",
+  extracting: "Extrayendo",
+  extractQueued: "Extracción en cola",
 };
+
+/** Un torrent con extracción pedida no está completo hasta que esa extracción termina. */
+export function extractionPending(item: DownloadItem) {
+  if (item.kind !== "torrent") return false;
+  if (item.status !== "done" && item.status !== "seeding") return false;
+  return item.extractStatus === "pending" || item.extractStatus === "extracting" || item.extractStatus === "needs_ocr";
+}
+
+/** Estado que se muestra: la extracción pendiente cuenta como parte de la descarga. */
+export function displayStatus(item: DownloadItem): string {
+  if (!extractionPending(item)) return item.status;
+  const running = item.extractStatus === "extracting" && item.extractStage && item.extractStage !== "En cola";
+  return running || item.extractStatus === "needs_ocr" ? "extracting" : "extractQueued";
+}
 
 export type StatusFilter = "all" | "active" | "downloading" | "seeding" | "done" | "paused" | "error";
 
@@ -28,39 +45,53 @@ export function matchesStatus(item: DownloadItem, filter: StatusFilter) {
     case "all":
       return true;
     case "active":
-      return item.downSpeed > 0 || item.upSpeed > 0 || item.status === "downloading" || item.status === "checking";
+      return (
+        item.downSpeed > 0 ||
+        item.upSpeed > 0 ||
+        item.status === "downloading" ||
+        item.status === "checking" ||
+        extractionPending(item)
+      );
     case "downloading":
       return item.status === "downloading" || item.status === "queued" || item.status === "checking";
     case "seeding":
-      return item.status === "seeding";
+      return item.status === "seeding" && !extractionPending(item);
     case "done":
       return isFinished(item);
     case "paused":
       return item.status === "paused";
     case "error":
-      return item.status === "error" || Boolean(item.error);
+      return item.status === "error" || item.status === "missing" || Boolean(item.error);
   }
 }
 
 export function isFinished(item: DownloadItem) {
+  if (extractionPending(item)) return false;
   return item.status === "done" || item.status === "seeding" || (item.status === "paused" && item.percent >= 99.9);
 }
 
 export function statusTone(status: string) {
-  if (status === "error") return "text-danger";
+  if (status === "error" || status === "missing") return "text-danger";
+  if (status === "extracting" || status === "extractQueued") return "text-accent";
   if (status === "done" || status === "seeding") return "text-ok";
   if (status === "paused" || status === "checking" || status === "queued") return "text-mute";
   return "text-accent";
 }
 
 export function statusDot(status: string) {
-  if (status === "error") return "bg-danger";
+  if (status === "error" || status === "missing") return "bg-danger";
+  if (status === "extracting" || status === "extractQueued") return "bg-accent";
   if (status === "done" || status === "seeding") return "bg-ok";
   if (status === "paused" || status === "checking" || status === "queued") return "bg-faint";
   return "bg-accent";
 }
 
 export function shownPercent(item: DownloadItem) {
+  if (extractionPending(item)) {
+    const total = item.extractVideos ?? 0;
+    if (total > 1) return Math.min(99, (Math.max(0, (item.extractVideo ?? 1) - 1) / total) * 100);
+    return 99;
+  }
   if (item.status === "done" || item.status === "seeding") return 100;
   return Math.max(0, Math.min(99.9, item.percent));
 }
@@ -72,7 +103,7 @@ export function itemKindLabel(item: DownloadItem) {
 
 export function canResume(item: DownloadItem) {
   if (item.kind === "media") return item.status === "paused" || item.status === "error";
-  return item.status === "paused" || item.status === "error" || item.status === "done";
+  return item.status === "paused" || item.status === "error" || item.status === "done" || item.status === "missing";
 }
 
 export function canPause(item: DownloadItem) {
@@ -82,6 +113,10 @@ export function canPause(item: DownloadItem) {
     item.status === "queued" ||
     item.status === "checking"
   );
+}
+
+export function isMissing(item: DownloadItem) {
+  return item.kind === "torrent" && item.status === "missing";
 }
 
 export function canExtract(item: DownloadItem) {

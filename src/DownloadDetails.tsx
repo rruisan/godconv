@@ -4,6 +4,7 @@ import { join } from "@tauri-apps/api/path";
 import { isSampleFile, isSubtitleFile, mediaOptionsSummary, torrentExtractSummary } from "./downloadOptions";
 import {
   STATUS_LABEL,
+  displayStatus,
   itemKindLabel,
   magnetFor,
   remainingBytes,
@@ -105,9 +106,9 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
       {item.error ? (
         <p className="rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs text-danger">{item.error}</p>
       ) : null}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-x-4 gap-y-2">
-        <Stat label="Estado" tone={statusTone(item.status)}>
-          {STATUS_LABEL[item.status] ?? item.status}
+      <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+        <Stat label="Estado" tone={statusTone(displayStatus(item))}>
+          {STATUS_LABEL[displayStatus(item)] ?? item.status}
         </Stat>
         <Stat label="Progreso">{pct >= 100 ? "100%" : `${pct.toFixed(1)}%`}</Stat>
         <Stat label="Tamaño">{item.totalBytes > 0 ? formatBytes(item.totalBytes) : "—"}</Stat>
@@ -118,34 +119,41 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
           ) : null}
         </Stat>
         <Stat label="Bajada">{item.downSpeed > 0 ? formatSpeed(item.downSpeed) : "—"}</Stat>
+        {isTorrent ? (
+          <Stat label="Subida">{item.upSpeed > 0 ? formatSpeed(item.upSpeed) : "—"}</Stat>
+        ) : (
+          <Stat label="Origen">{itemKindLabel(item)}</Stat>
+        )}
         <Stat label="Tiempo restante">
           {item.status === "downloading" && item.etaSecs != null ? formatEta(item.etaSecs) : "—"}
         </Stat>
         {isTorrent ? (
+          <Stat label="Pares">
+            {item.peersLive ?? 0}
+            <span className="text-faint">
+              {(item.peersConnecting ?? 0) > 0 ? ` · ${item.peersConnecting} conectando` : ""} · {item.peersSeen ?? 0} vistos
+            </span>
+          </Stat>
+        ) : (
+          <Stat label="Formato">{mediaOptionsSummary(item.mediaOptions)}</Stat>
+        )}
+        {isTorrent ? (
           <>
-            <Stat label="Subida">{item.upSpeed > 0 ? formatSpeed(item.upSpeed) : "—"}</Stat>
             <Stat label="Subido">{formatBytes(item.uploadedBytes)}</Stat>
             <Stat label="Ratio" tone={ratio != null && ratio >= 1 ? "text-ok" : undefined}>
               {ratio == null ? "—" : Number.isFinite(ratio) ? ratio.toFixed(2) : "∞"}
             </Stat>
-            <Stat label="Pares conectados">
-              {item.peersLive ?? 0}
-              {(item.peersConnecting ?? 0) > 0 ? (
-                <span className="text-faint"> · {item.peersConnecting} conectando</span>
-              ) : null}
-            </Stat>
-            <Stat label="Pares vistos">{item.peersSeen ?? 0}</Stat>
-            <Stat label="Pistas">{torrentExtractSummary(item) ?? "No extraer"}</Stat>
           </>
-        ) : (
-          <>
-            <Stat label="Origen">{itemKindLabel(item)}</Stat>
-            <Stat label="Formato">{mediaOptionsSummary(item.mediaOptions)}</Stat>
-          </>
-        )}
+        ) : null}
       </div>
+      {isTorrent ? (
+        <div className="min-w-0">
+          <FieldLabel>Pistas</FieldLabel>
+          <p className="text-xs text-ink">{torrentExtractSummary(item) ?? "No extraer"}</p>
+        </div>
+      ) : null}
       {isTorrent ? <ExtractMessages item={item} onInstallOcr={onInstallOcr} /> : null}
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 border-t border-line/60 pt-3">
         <DetailLine label="Carpeta" value={item.outputDir}>
           <button
             type="button"
@@ -224,11 +232,11 @@ function ExtractMessages({ item, onInstallOcr }: { item: DownloadItem; onInstall
 function DetailLine({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-xs">
-      <span className="w-16 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</span>
+      <span className="w-20 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mute" title={value}>
         {value || "—"}
       </span>
-      {children}
+      <span className="flex w-20 shrink-0 justify-end">{children}</span>
     </div>
   );
 }

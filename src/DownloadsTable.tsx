@@ -13,6 +13,7 @@ import {
 import { mediaOptionsSummary, torrentExtractSummary } from "./downloadOptions";
 import {
   STATUS_LABEL,
+  displayStatus,
   itemKindLabel,
   remainingBytes,
   shareRatio,
@@ -92,13 +93,16 @@ const COLUMNS: ColumnDef[] = [
     id: "status",
     label: "Estado",
     width: 116,
-    sort: (item) => STATUS_LABEL[item.status] ?? item.status,
-    render: (item) => (
-      <span className={`flex items-center gap-1.5 ${statusTone(item.status)}`} title={item.error ?? undefined}>
-        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot(item.status)}`} />
-        <span className="truncate">{STATUS_LABEL[item.status] ?? item.status}</span>
-      </span>
-    ),
+    sort: (item) => STATUS_LABEL[displayStatus(item)] ?? item.status,
+    render: (item) => {
+      const shown = displayStatus(item);
+      return (
+        <span className={`flex items-center gap-1.5 ${statusTone(shown)}`} title={item.error ?? undefined}>
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot(shown)}`} />
+          <span className="truncate">{STATUS_LABEL[shown] ?? item.status}</span>
+        </span>
+      );
+    },
   },
   {
     id: "progress",
@@ -108,9 +112,9 @@ const COLUMNS: ColumnDef[] = [
     render: (item) => {
       const pct = shownPercent(item);
       const bar =
-        item.status === "error"
+        item.status === "error" || item.status === "missing"
           ? "bg-danger"
-          : item.status === "seeding" || item.status === "done"
+          : (item.status === "seeding" || item.status === "done") && displayStatus(item) === item.status
             ? "bg-ok"
             : item.status === "paused"
               ? "bg-faint"

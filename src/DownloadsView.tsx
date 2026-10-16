@@ -23,6 +23,7 @@ import {
   canExtract,
   canPause,
   canResume,
+  isMissing,
   magnetFor,
   matchesStatus,
   type StatusFilter,
@@ -586,6 +587,27 @@ export function DownloadsView({ active }: Props) {
     }
   };
 
+  const locateFiles = async (item: DownloadItem) => {
+    const selected = await open({
+      directory: true,
+      defaultPath: item.outputDir,
+      title: "Carpeta donde están ahora los archivos",
+    });
+    if (typeof selected !== "string" || !selected) return;
+    try {
+      const result = await invoke<{ moved: number; missing: number }>("torrent_locate_files", {
+        id: item.engineId,
+        dir: selected,
+      });
+      if (result.missing === 0) setNotice(`Archivos recuperados (${result.moved}). Ya puedes reanudar el torrent.`);
+      else if (result.moved > 0) setNotice(`Recuperados ${result.moved}; aún faltan ${result.missing}.`);
+      else setError("No encontré en esa carpeta ningún archivo que falte (mismo nombre y tamaño).");
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   const openFolder = (item: DownloadItem) =>
     void revealFile(item, item.files.find((entry) => entry.included) ?? item.files[0]);
 
@@ -635,6 +657,16 @@ export function DownloadsView({ active }: Props) {
             item.kind === "torrent" ? "Magnet" : "Enlace",
           ),
       },
+      ...(isMissing(item)
+        ? [
+            {
+              kind: "item" as const,
+              label: "Buscar archivos…",
+              icon: <IconFolder className="h-3.5 w-3.5" />,
+              onSelect: () => void locateFiles(item),
+            },
+          ]
+        : []),
       {
         kind: "item",
         label: "Copiar nombre",
@@ -786,6 +818,14 @@ export function DownloadsView({ active }: Props) {
               disabled={!focused}
               onClick={() => focused && openFolder(focused)}
             />
+            {focused && isMissing(focused) ? (
+              <ToolButton
+                icon={<IconFolder className="h-3.5 w-3.5" />}
+                label="Buscar archivos"
+                title="Indica la carpeta donde están ahora los archivos y se devuelven a su sitio, sin descargar nada."
+                onClick={() => void locateFiles(focused)}
+              />
+            ) : null}
             <ToolButton
               icon={<IconTracks className="h-3.5 w-3.5" />}
               label="Sacar pistas"
