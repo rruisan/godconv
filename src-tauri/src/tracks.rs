@@ -30,6 +30,8 @@ pub struct ExtractControl {
     stage: Arc<Mutex<Option<String>>>,
     cancelled: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
+    /// Vídeo en curso (1-based) y total de la tanda.
+    videos: Arc<(AtomicU32, AtomicU32)>,
 }
 
 pub struct ActiveGuard(Arc<AtomicBool>);
@@ -51,6 +53,17 @@ impl ExtractControl {
         }
     }
 
+    pub fn set_videos(&self, current: u32, total: u32) {
+        self.videos.0.store(current, Ordering::Relaxed);
+        self.videos.1.store(total, Ordering::Relaxed);
+    }
+
+    /// `(vídeo en curso, total)`; `None` si aún no se sabe.
+    pub fn videos(&self) -> Option<(u32, u32)> {
+        let total = self.videos.1.load(Ordering::Relaxed);
+        (total > 0).then(|| (self.videos.0.load(Ordering::Relaxed), total))
+    }
+
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
     }
@@ -61,6 +74,11 @@ impl ExtractControl {
 
     pub fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.cancelled, &other.cancelled)
+    }
+
+    /// `true` solo mientras el trabajo ya tiene hueco y está trabajando de verdad.
+    pub fn is_active(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
     }
 
     pub fn begin(&self) -> ActiveGuard {
@@ -259,22 +277,17 @@ pub async fn extract_tracks_from_videos(
             break;
         }
         let prefix = if total > 1 {
-            format!("Vídeo {}/{} · ", i + 1, total)
+            format!("{}/{} · ", i + 1, total)
         } else {
             String::new()
         };
+        ctl.set_videos(i as u32 + 1, total as u32);
         let nested = total > 1;
-        let mut video_path = video.to_path_buf();
-        if nested {
-            match move_into_own_dir(video) {
-                Ok(moved) => video_path = moved,
-                Err(err) => errors.push(format!("{}: {err}", video.display())),
-            }
-        }
-        let video = &video_path;
+        // El vídeo no se mueve: el torrent lo sigue compartiendo desde su sitio.
+        let video = video.as_path();
         let ctx = VideoCtx {
             app,
-            video: video.as_path(),
+            video,
             plan,
             ctl,
             prefix: &prefix,
@@ -1020,7 +1033,7 @@ fn unique_track_path(
     unique_track_path_in(video, false, track, ext, used)
 }
 
-/// Carpeta propia del vídeo: `<carpeta>/<nombre del vídeo>/` (o la actual si ya está dentro).
+/// Carpeta de pistas del vídeo: `<carpeta>/<nombre del vídeo>/` (o la actual si ya está dentro).
 fn nested_dir(video: &Path) -> PathBuf {
     let parent = video.parent().unwrap_or(Path::new(""));
     let stem = video.file_stem().unwrap_or_default();
@@ -1029,23 +1042,6 @@ fn nested_dir(video: &Path) -> PathBuf {
     } else {
         parent.join(stem)
     }
-}
-
-/// Mueve el vídeo a su carpeta propia, junto a las pistas extraídas.
-fn move_into_own_dir(video: &Path) -> Result<PathBuf, String> {
-    let dir = nested_dir(video);
-    let Some(name) = video.file_name() else {
-        return Ok(video.to_path_buf());
-    };
-    let dest = dir.join(name);
-    if dest == video {
-        return Ok(dest);
-    }
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
-    std::fs::rename(video, &dest)
-        .map(|_| dest)
-        .map_err(|e| format!("No se pudo mover el vídeo: {e}"))
 }
 
 /// Con `nested`, las pistas van a `<carpeta del vídeo>/<nombre del vídeo>/`.
