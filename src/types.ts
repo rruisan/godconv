@@ -179,6 +179,8 @@ export interface DownloadItem {
   extractError?: string | null;
   extractedFiles?: string[];
   extractStage?: string | null;
+  extractVideo?: number | null;
+  extractVideos?: number | null;
   extractNotes?: string[];
   /** Paquetes OCR que faltan; la extracción espera (`needs_ocr`) a que el usuario decida. */
   extractOcrOffer?: OcrPackOffer[];

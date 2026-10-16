@@ -487,6 +487,8 @@ export function torrentExtractSummary(item: {
   extractStatus?: string | null;
   extractedFiles?: string[];
   extractStage?: string | null;
+  extractVideo?: number | null;
+  extractVideos?: number | null;
   extractNotes?: string[];
 }) {
   const bits: string[] = [];
@@ -497,7 +499,10 @@ export function torrentExtractSummary(item: {
   if (bits.length === 0) return null;
   const what = bits.join(" y ");
   if (item.extractStatus === "extracting") {
-    return item.extractStage ? `Extrayendo: ${item.extractStage}` : `Extrayendo ${what}…`;
+    const total = item.extractVideos ?? 0;
+    const count = total > 1 ? ` ${item.extractVideo ?? 1}/${total}` : "";
+    const stage = item.extractStage?.replace(/^\d+\/\d+ · /, "");
+    return stage ? `Extrayendo${count}: ${stage}` : `Extrayendo${count || ` ${what}…`}`;
   }
   if (item.extractStatus === "needs_ocr") return "Esperando a instalar el OCR de subtítulos";
   const finished =

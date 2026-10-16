@@ -142,6 +142,8 @@ impl MediaJobState {
             extract_error: None,
             extracted_files: Vec::new(),
             extract_stage: None,
+            extract_video: None,
+            extract_videos: None,
             extract_notes: Vec::new(),
             extract_ocr_offer: Vec::new(),
             extract_ocr_suggest: Vec::new(),
