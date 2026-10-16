@@ -27,6 +27,7 @@ use crate::AppState;
 const CONFIG_FILE: &str = "downloads.json";
 const EXTRACT_FILE: &str = "torrent-extracts.json";
 const UNPACKED_FILE: &str = "unpacked-archives.json";
+const COMPLETE_FILE: &str = "torrent-complete.json";
 const OCR_DECLINED_FILE: &str = "ocr-declined.json";
 const LISTEN_PORT: u16 = 16881;
 const VIDEO_EXTS: &[&str] = &[
@@ -61,6 +62,66 @@ pub struct DownloadHub {
     ocr_declined: HashSet<String>,
     /// Paquetes OCR que fallaron en esta sesión; no se vuelven a pedir hasta reiniciar.
     ocr_skip: HashSet<String>,
+    /// Torrents que se vieron completos y dónde estaban sus archivos.
+    completed: HashMap<String, CompletedRecord>,
+    completed_path: PathBuf,
+    /// Torrents con archivos que faltan que ya se pausaron para que no se vuelvan a bajar.
+    missing_paused: HashSet<String>,
+}
+
+/// Archivos de un torrent que se vio completo; sirve para notar si luego desaparecen.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct CompletedRecord {
+    output_dir: String,
+    files: Vec<(String, u64)>,
+    #[serde(default)]
+    missing: Vec<String>,
+}
+
+fn torrent_disk_path(output_dir: &str, name: &str) -> PathBuf {
+    if Path::new(name).is_absolute() {
+        PathBuf::from(name)
+    } else {
+        tracks::torrent_file_path(output_dir, name)
+    }
+}
+
+fn missing_names(
+    output_dir: &str,
+    files: &[(String, u64)],
+    wanted: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    files
+        .iter()
+        .filter(|(name, _)| wanted(name))
+        .filter(|(name, _)| !torrent_disk_path(output_dir, name).is_file())
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+fn load_completed(path: &Path) -> HashMap<String, CompletedRecord> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_completed(path: &Path, map: &HashMap<String, CompletedRecord>) {
+    if path.as_os_str().is_empty() {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(map) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+impl DownloadHub {
+    fn save_completed(&self) {
+        save_completed(&self.completed_path, &self.completed);
+    }
 }
 
 impl DownloadHub {
@@ -78,6 +139,9 @@ impl DownloadHub {
             prepares: HashMap::new(),
             ocr_declined: HashSet::new(),
             ocr_skip: HashSet::new(),
+            completed: HashMap::new(),
+            completed_path: PathBuf::new(),
+            missing_paused: HashSet::new(),
         }
     }
 
@@ -204,12 +268,17 @@ impl DownloadHub {
         if hash.is_empty() || (!tracks::wants_mode(&audio) && !tracks::wants_mode(&subs)) {
             return true;
         }
-        if self
-            .extracts
-            .get(hash)
-            .is_some_and(|rec| rec.status == "extracting")
-        {
-            return false;
+        if let Some(rec) = self.extracts.get_mut(hash) {
+            if rec.status == "extracting" {
+                match rec.control.as_ref() {
+                    // Trabajando de verdad: no se pisa.
+                    Some(ctl) if ctl.is_active() => return false,
+                    // Solo esperaba turno: la nueva petición lo sustituye.
+                    Some(ctl) => ctl.cancel(),
+                    None => {}
+                }
+                rec.control = None;
+            }
         }
         let quality = {
             let q = audio_quality.trim().to_ascii_lowercase();
@@ -490,6 +559,9 @@ pub struct DownloadItem {
     #[serde(default)]
     pub extracted_files: Vec<String>,
     pub extract_stage: Option<String>,
+    /// Vídeo en curso y total de la extracción en marcha.
+    pub extract_video: Option<u32>,
+    pub extract_videos: Option<u32>,
     #[serde(default)]
     pub extract_notes: Vec<String>,
     #[serde(default)]
@@ -553,8 +625,18 @@ pub async fn initialize(app: AppHandle) {
         return;
     }
 
+    // Antes de arrancar el motor: al iniciarse recrea los archivos que faltan y ya no se vería.
+    let completed_path = app_data_dir(&app).join(COMPLETE_FILE);
+    let mut completed = load_completed(&completed_path);
+    for rec in completed.values_mut() {
+        rec.missing = missing_names(&rec.output_dir, &rec.files, |_| true);
+    }
+    save_completed(&completed_path, &completed);
+
     let result = start_bt_session(download_dir.clone(), persist_dir).await;
     let mut hub = state.downloads.lock().await;
+    hub.completed = completed;
+    hub.completed_path = completed_path;
     hub.download_dir = download_dir;
     hub.extract_path = extract_path;
     hub.unpacked_path = unpacked_path;
@@ -954,6 +1036,8 @@ fn map_item(details: TorrentDetailsResponse) -> DownloadItem {
         extract_error: None,
         extracted_files: Vec::new(),
         extract_stage: None,
+        extract_video: None,
+        extract_videos: None,
         extract_notes: Vec::new(),
         extract_ocr_offer: Vec::new(),
         extract_ocr_suggest: Vec::new(),
@@ -983,6 +1067,12 @@ fn apply_extract(item: &mut DownloadItem, extracts: &HashMap<String, TorrentExtr
     } else {
         None
     };
+    if rec.status == "extracting" {
+        if let Some((current, total)) = rec.control.as_ref().and_then(|ctl| ctl.videos()) {
+            item.extract_video = Some(current);
+            item.extract_videos = Some(total);
+        }
+    }
 }
 
 async fn require_api(state: &AppState) -> Result<Api, String> {
@@ -1040,13 +1130,20 @@ pub async fn downloads_snapshot(
     for item in &mut items {
         fill_torrent_files(&api, item);
     }
+    let mut to_pause = Vec::new();
     let (extracts, staged) = {
         let mut hub = state.downloads.lock().await;
-        for item in &items {
+        for item in &mut items {
+            if track_completion(&mut hub, item) {
+                to_pause.push(item.engine_id);
+            }
             defer_extract_until_complete(&mut hub, item);
         }
         (hub.extracts.clone(), hub.staged.clone())
     };
+    for id in to_pause {
+        let _ = api.api_torrent_action_pause(torrent_id(id)).await;
+    }
     items.retain(|item| !staged.contains(&item.engine_id));
     for item in &mut items {
         apply_extract(item, &extracts);
@@ -1690,6 +1787,15 @@ pub async fn torrent_pause(state: State<'_, AppState>, id: u32) -> Result<(), St
 #[tauri::command]
 pub async fn torrent_start(state: State<'_, AppState>, id: u32) -> Result<(), String> {
     let api = require_api(&state).await?;
+    // Reanudar un torrent al que le faltan archivos es pedir que se vuelvan a bajar.
+    if let Some(hash) = info_hash_of(&api, id) {
+        let mut hub = state.downloads.lock().await;
+        if hub.completed.get(&hash).is_some_and(|rec| !rec.missing.is_empty()) {
+            hub.completed.remove(&hash);
+            hub.missing_paused.remove(&hash);
+            hub.save_completed();
+        }
+    }
     api.api_torrent_action_start(torrent_id(id))
         .await
         .map_err(|e| e.to_string())?;
@@ -1707,6 +1813,10 @@ pub async fn torrent_forget(state: State<'_, AppState>, id: u32) -> Result<(), S
     if let Some(hash) = hash {
         let mut hub = state.downloads.lock().await;
         hub.forget_extract(&hash);
+        hub.missing_paused.remove(&hash);
+        if hub.completed.remove(&hash).is_some() {
+            hub.save_completed();
+        }
     }
     Ok(())
 }
@@ -1722,8 +1832,102 @@ pub async fn torrent_delete(state: State<'_, AppState>, id: u32) -> Result<(), S
     if let Some(hash) = hash {
         let mut hub = state.downloads.lock().await;
         hub.forget_extract(&hash);
+        hub.missing_paused.remove(&hash);
+        if hub.completed.remove(&hash).is_some() {
+            hub.save_completed();
+        }
     }
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocateResult {
+    pub moved: u32,
+    pub missing: u32,
+}
+
+/// Busca en `dir` los archivos que faltan (mismo nombre y tamaño) y los deja en su sitio.
+#[tauri::command]
+pub async fn torrent_locate_files(
+    state: State<'_, AppState>,
+    id: u32,
+    dir: String,
+) -> Result<LocateResult, String> {
+    let api = require_api(&state).await?;
+    let hash = info_hash_of(&api, id).ok_or_else(|| "No encuentro ese torrent.".to_string())?;
+    let (output_dir, wanted) = {
+        let hub = state.downloads.lock().await;
+        let rec = hub
+            .completed
+            .get(&hash)
+            .ok_or_else(|| "A este torrent no le falta nada.".to_string())?;
+        let wanted: Vec<(String, u64)> = rec
+            .files
+            .iter()
+            .filter(|(name, _)| rec.missing.contains(name))
+            .cloned()
+            .collect();
+        (rec.output_dir.clone(), wanted)
+    };
+    let root = PathBuf::from(dir.trim());
+    let moved = tokio::task::spawn_blocking(move || {
+        let mut found: Vec<PathBuf> = Vec::new();
+        collect_files(&root, 0, &mut found);
+        let mut moved = 0u32;
+        for (name, length) in &wanted {
+            let target = torrent_disk_path(&output_dir, name);
+            let base = target.file_name().map(|n| n.to_os_string());
+            let hit = found.iter().find(|path| {
+                path.file_name().map(|n| n.to_os_string()) == base
+                    && std::fs::metadata(path).is_ok_and(|m| m.len() == *length)
+            });
+            let Some(hit) = hit else {
+                continue;
+            };
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let ok = std::fs::rename(hit, &target).is_ok()
+                || (std::fs::copy(hit, &target).is_ok() && std::fs::remove_file(hit).is_ok());
+            if ok {
+                moved += 1;
+            }
+        }
+        moved
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let mut hub = state.downloads.lock().await;
+    let missing = match hub.completed.get_mut(&hash) {
+        Some(rec) => {
+            rec.missing = missing_names(&rec.output_dir, &rec.files, |_| true);
+            rec.missing.len() as u32
+        }
+        None => 0,
+    };
+    if missing == 0 {
+        hub.missing_paused.remove(&hash);
+    }
+    hub.save_completed();
+    Ok(LocateResult { moved, missing })
+}
+
+fn collect_files(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    if depth > 8 || out.len() >= 50_000 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => collect_files(&path, depth + 1, out),
+            Ok(t) if t.is_file() => out.push(path),
+            _ => {}
+        }
+    }
 }
 
 /// Corta la extracción y espera a que ffmpeg suelte el vídeo antes de borrarlo.
@@ -1885,6 +2089,84 @@ fn download_fully_complete(item: &DownloadItem) -> bool {
         }
     }
     any || item.total_bytes > 0
+}
+
+/// Apunta los torrents completos y marca como "missing" los que han perdido archivos.
+/// Devuelve `true` si hay que pausarlo para que el motor no vuelva a bajar lo que falta.
+fn track_completion(hub: &mut DownloadHub, item: &mut DownloadItem) -> bool {
+    if item.kind != "torrent" || item.info_hash.is_empty() || item.output_dir.trim().is_empty() {
+        return false;
+    }
+    let hash = item.info_hash.clone();
+    let complete = download_fully_complete(item);
+    let mut changed = false;
+    let mut flagged = false;
+    if let Some(rec) = hub.completed.get_mut(&hash) {
+        let missing = missing_names(&rec.output_dir, &rec.files, |name| {
+            item.files.iter().any(|f| f.included && f.name == name)
+        });
+        if missing != rec.missing {
+            rec.missing = missing;
+            changed = true;
+        }
+        if rec.missing.is_empty() {
+            if complete {
+                let files = included_files(item);
+                if rec.files != files || rec.output_dir != item.output_dir {
+                    rec.files = files;
+                    rec.output_dir = item.output_dir.clone();
+                    changed = true;
+                }
+            }
+        } else {
+            flagged = true;
+        }
+    } else if complete {
+        hub.completed.insert(
+            hash.clone(),
+            CompletedRecord {
+                output_dir: item.output_dir.clone(),
+                files: included_files(item),
+                missing: Vec::new(),
+            },
+        );
+        changed = true;
+    }
+    if changed {
+        hub.save_completed();
+    }
+    if !flagged {
+        hub.missing_paused.remove(&hash);
+        return false;
+    }
+    let live = !matches!(item.status.as_str(), "paused" | "done" | "error");
+    let missing = hub.completed[&hash].missing.clone();
+    let shown: Vec<&str> = missing
+        .iter()
+        .map(|name| name.rsplit(['/', '\\']).next().unwrap_or(name))
+        .take(3)
+        .collect();
+    let more = missing.len().saturating_sub(shown.len());
+    item.error = Some(format!(
+        "Archivos no encontrados: {}{}. Devuélvelos a su carpeta o usa «Buscar archivos»; \
+         «Reanudar» los volvería a descargar.",
+        shown.join(", "),
+        if more > 0 {
+            format!(" y {more} más")
+        } else {
+            String::new()
+        }
+    ));
+    item.status = "missing".into();
+    live && hub.missing_paused.insert(hash)
+}
+
+fn included_files(item: &DownloadItem) -> Vec<(String, u64)> {
+    item.files
+        .iter()
+        .filter(|f| f.included)
+        .map(|f| (f.name.clone(), f.length))
+        .collect()
 }
 
 fn defer_extract_until_complete(hub: &mut DownloadHub, item: &DownloadItem) {
@@ -2184,8 +2466,8 @@ async fn resume_extracts(app: &AppHandle) {
     kick_pending_extracts(app, &items).await;
 }
 
-/// Una extracción a la vez: cada una lee vídeos de gigas y el OCR usa todos los núcleos.
-static EXTRACT_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// Dos extracciones a la vez como máximo: cada una lee vídeos de gigas y el OCR usa todos los núcleos.
+static EXTRACT_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 fn output_has_video(dir: &Path) -> bool {
     scan_output_files(dir)
@@ -2199,8 +2481,13 @@ async fn run_extract_job(
     rec: TorrentExtractRecord,
     control: tracks::ExtractControl,
 ) {
+    control.set_stage("En cola");
     let _permit = EXTRACT_SLOT.acquire().await.ok();
+    if control.is_cancelled() {
+        return;
+    }
     let _active = control.begin();
+    control.set_stage("Empezando");
     let videos = video_paths_for(&item);
     let plan = tracks::ExtractPlan::new(
         &rec.extract_audio,
@@ -2538,6 +2825,8 @@ mod tests {
             extract_error: Some("No hay vídeos".into()),
             extracted_files: Vec::new(),
             extract_stage: None,
+            extract_video: None,
+            extract_videos: None,
             extract_notes: Vec::new(),
             extract_ocr_offer: Vec::new(),
             extract_ocr_suggest: Vec::new(),

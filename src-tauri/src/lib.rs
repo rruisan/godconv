@@ -147,6 +147,7 @@ pub fn run() {
             cancel_job,
             downloads::downloads_snapshot,
             downloads::downloads_set_dir,
+            downloads::torrent_locate_files,
             downloads::downloads_add,
             downloads::torrent_add,
             downloads::torrent_prepare,
