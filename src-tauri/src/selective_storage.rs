@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SPILL_DIR: &str = ".godconv";
+pub const SPILL_DIR: &str = ".godconv";
 
 pub struct LayoutFile<'a> {
     pub index: u32,

@@ -1389,7 +1389,15 @@ pub async fn torrent_commit(
     // La vista previa solo lee metadatos. El torrent se crea aquí, ya con la
     // selección, para no dejar en disco el resto de la carpeta.
     let item =
-        match stage_torrent_add(&state, &source, output_dir.clone(), Some(only.clone())).await {
+        match stage_torrent_add(
+            &state,
+            &source,
+            output_dir.clone(),
+            Some(only.clone()),
+            req.start,
+        )
+        .await
+        {
             Ok(mut item) => {
                 if req.start {
                     let api = require_api(&state).await?;
@@ -1572,6 +1580,7 @@ async fn stage_torrent_add(
     source: &str,
     output_folder: String,
     only_files: Option<Vec<usize>>,
+    start: bool,
 ) -> Result<DownloadItem, String> {
     let api = require_api(state).await?;
     let add = parse_add_source(source)?;
@@ -1583,7 +1592,9 @@ async fn stage_torrent_add(
     let added = api
         .api_add_torrent(
             add,
-            Some(torrent_add_opts(output_folder, only_files, true, false)),
+            // Si se añade en pausa y se arranca después, un `start` que llegue mientras
+            // el motor aún comprueba los archivos no hace nada y el torrent se queda parado.
+            Some(torrent_add_opts(output_folder, only_files, !start, false)),
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1687,8 +1698,14 @@ async fn adopt_selected_files(
             return reload_torrent_item(&api, existing.engine_id);
         }
     }
-    let mut item =
-        stage_torrent_add(state, source, output_dir.to_string(), Some(only.to_vec())).await?;
+    let mut item = stage_torrent_add(
+        state,
+        source,
+        output_dir.to_string(),
+        Some(only.to_vec()),
+        start,
+    )
+    .await?;
     if start {
         let api = require_api(state).await?;
         start_if_needed(&api, item.engine_id).await?;
@@ -1760,8 +1777,8 @@ async fn torrent_add_inner(
     let folder = paths::titled_dir(Path::new(&output_folder), &title);
     let folder_str = folder.to_string_lossy().into_owned();
     let only = selected_file_indexes(&listed.files, &opts);
-    let mut item = stage_torrent_add(state, &source, folder_str, only).await?;
     let should_run = !opts.start_paused || opts.auto_start;
+    let mut item = stage_torrent_add(state, &source, folder_str, only, should_run).await?;
     if should_run {
         start_if_needed(&api, item.engine_id).await?;
         item = reload_torrent_item(&api, item.engine_id).unwrap_or(item);
@@ -1829,19 +1846,82 @@ pub async fn torrent_forget(state: State<'_, AppState>, id: u32) -> Result<(), S
 pub async fn torrent_delete(state: State<'_, AppState>, id: u32) -> Result<(), String> {
     let api = require_api(&state).await?;
     let hash = info_hash_of(&api, id);
+    let output_dir = reload_torrent_item(&api, id)
+        .map(|item| item.output_dir)
+        .unwrap_or_default();
     stop_extract(&state, hash.as_deref()).await;
     api.api_torrent_action_delete(torrent_id(id))
         .await
         .map_err(|e| e.to_string())?;
-    if let Some(hash) = hash {
+    let mut extracted = Vec::new();
+    let download_dir;
+    {
         let mut hub = state.downloads.lock().await;
-        hub.forget_extract(&hash);
-        hub.missing_paused.remove(&hash);
-        if hub.completed.remove(&hash).is_some() {
-            hub.save_completed();
+        download_dir = hub.download_dir.clone();
+        if let Some(hash) = hash {
+            if let Some(rec) = hub.extracts.get(&hash) {
+                extracted = rec.extracted_files.clone();
+            }
+            hub.forget_extract(&hash);
+            hub.missing_paused.remove(&hash);
+            if hub.completed.remove(&hash).is_some() {
+                hub.save_completed();
+            }
         }
     }
+    // El motor solo borra los archivos del torrent; lo que añade la app (pistas
+    // extraídas y `.godconv`) se queda si no se limpia aquí.
+    let _ = tokio::task::spawn_blocking(move || {
+        remove_app_leftovers(Path::new(&output_dir), &download_dir, &extracted)
+    })
+    .await;
     Ok(())
+}
+
+fn remove_app_leftovers(output_dir: &Path, download_dir: &Path, extracted: &[String]) {
+    if output_dir.as_os_str().is_empty() || !output_dir.is_dir() {
+        return;
+    }
+    for file in extracted {
+        let path = Path::new(file);
+        if path.starts_with(output_dir) {
+            let _ = std::fs::remove_file(path);
+            // La carpeta por vídeo que creó la extracción, si ya no tiene nada.
+            if let Some(parent) = path.parent().filter(|p| *p != output_dir) {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+    // Una carpeta compartida (la de descargas) puede tener `.godconv` y huecos de otros torrents.
+    let shared = paths_equal(output_dir, download_dir);
+    if shared {
+        return;
+    }
+    let _ = std::fs::remove_dir_all(output_dir.join(selective_storage::SPILL_DIR));
+    prune_empty_dirs(output_dir);
+}
+
+fn paths_equal(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Borra las carpetas vacías de `dir` de abajo arriba, `dir` incluida si acaba vacía.
+fn prune_empty_dirs(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut empty = true;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if !(is_dir && prune_empty_dirs(&path)) {
+            empty = false;
+        }
+    }
+    empty && std::fs::remove_dir(dir).is_ok()
 }
 
 #[derive(Debug, Serialize)]
