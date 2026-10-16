@@ -72,9 +72,9 @@ const COLUMNS: ColumnDef[] = [
     render: (item) => (
       <span className="flex min-w-0 items-center gap-2">
         {item.kind === "torrent" ? (
-          <IconMagnet className="h-3.5 w-3.5 shrink-0 text-accent" />
+          <IconMagnet className="h-3.5 w-3.5 shrink-0 text-faint" />
         ) : (
-          <IconGlobe className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+          <IconGlobe className="h-3.5 w-3.5 shrink-0 text-faint" />
         )}
         <span className="truncate text-ink" title={item.name}>
           {item.name}
@@ -97,7 +97,10 @@ const COLUMNS: ColumnDef[] = [
     render: (item) => {
       const shown = displayStatus(item);
       return (
-        <span className={`flex items-center gap-1.5 ${statusTone(shown)}`} title={item.error ?? undefined}>
+        <span
+          className={`flex items-center gap-1.5 ${statusTone(shown)}`}
+          title={item.error ?? (shown === "extracting" ? item.extractStage : null) ?? undefined}
+        >
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot(shown)}`} />
           <span className="truncate">{STATUS_LABEL[shown] ?? item.status}</span>
         </span>
@@ -121,7 +124,7 @@ const COLUMNS: ColumnDef[] = [
               : "bg-accent";
       return (
         <span className="flex items-center gap-2">
-          <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-canvas ring-1 ring-line/60">
+          <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-raised">
             <span
               className={`block h-full rounded-full ${bar} ${item.status === "checking" ? "animate-pulse" : ""}`}
               style={{ width: `${Math.max(pct, item.status === "checking" ? 8 : 0)}%` }}
@@ -161,7 +164,7 @@ const COLUMNS: ColumnDef[] = [
     menuLabel: "Velocidad de bajada",
     width: 80,
     sort: (item) => item.downSpeed,
-    render: (item) => <span className={item.downSpeed > 0 ? "text-accent" : ""}>{speedCell(item.downSpeed)}</span>,
+    render: (item) => <span className={item.downSpeed > 0 ? "text-accent-ink" : ""}>{speedCell(item.downSpeed)}</span>,
   },
   {
     id: "up",
@@ -259,7 +262,7 @@ const COLUMNS: ColumnDef[] = [
           : item.extractStatus === "done"
             ? "text-ok"
             : item.extractStatus === "needs_ocr"
-              ? "text-accent"
+              ? "text-accent-ink"
               : "text-mute";
       return (
         <span
@@ -417,9 +420,13 @@ export function DownloadsTable({
   const [resize, setResize] = useState<{ id: ColumnId; width: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const cols = visible.map((id) => COLUMN_MAP.get(id)).filter((col): col is ColumnDef => col != null);
-  const widthOf = (col: ColumnDef) => (resize?.id === col.id ? resize.width : widths[col.id] ?? col.width);
+  const baseWidth = (col: ColumnDef) => (resize?.id === col.id ? resize.width : widths[col.id] ?? col.width);
+  const freeSpace = Math.max(0, containerWidth - cols.reduce((sum, col) => sum + baseWidth(col), 0));
+  // Mientras no se le fije un ancho, el nombre se queda con el espacio libre.
+  const growName = widths.name == null && resize?.id !== "name" && visible.includes("name");
+  const widthOf = (col: ColumnDef) => baseWidth(col) + (growName && col.id === "name" ? freeSpace : 0);
   const totalWidth = cols.reduce((sum, col) => sum + widthOf(col), 0);
-  const slack = Math.max(0, containerWidth - totalWidth);
+  const slack = growName ? 0 : freeSpace;
   const isResizing = resize !== null;
 
   useLayoutEffect(() => {
@@ -641,20 +648,20 @@ export function DownloadsTable({
                   scope="col"
                   aria-sort={sorting === "asc" ? "ascending" : sorting === "desc" ? "descending" : "none"}
                   style={{ width, maxWidth: width }}
-                  className={`relative select-none border-b border-line bg-card p-0 text-[11px] font-medium text-mute ${
+                  className={`relative select-none border-b border-line bg-canvas p-0 text-[11px] font-medium text-mute ${
                     resizing ? "z-20" : ""
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => clickHeader(col.id)}
-                    className={`flex h-8 w-full items-center gap-1 pl-2.5 pr-3.5 hover:bg-hover hover:text-ink ${
+                    className={`flex h-8 w-full items-center gap-1 pl-3 pr-3.5 hover:bg-hover hover:text-ink ${
                       sorting ? "text-ink" : ""
                     }`}
                     title={col.menuLabel ?? col.label}
                   >
                     <span className="truncate">{col.label}</span>
-                    {sorting ? <span className="shrink-0 text-[9px] text-accent">{sorting === "asc" ? "▲" : "▼"}</span> : null}
+                    {sorting ? <span className="shrink-0 text-[9px] text-accent-ink">{sorting === "asc" ? "▲" : "▼"}</span> : null}
                   </button>
                   <span
                     role="separator"
@@ -686,7 +693,7 @@ export function DownloadsTable({
                 </th>
               );
             })}
-            <th aria-hidden style={{ width: slack }} className="border-b border-line bg-card p-0" />
+            <th aria-hidden style={{ width: slack }} className="border-b border-line bg-canvas p-0" />
           </tr>
         </thead>
         <tbody>
@@ -712,14 +719,14 @@ export function DownloadsTable({
                 className={`cursor-default select-none ${
                   isSelected
                     ? "bg-accent/15 [&>td]:border-accent/20"
-                    : "odd:bg-transparent even:bg-raised/35 hover:bg-hover"
+                    : "odd:bg-transparent even:bg-raised/30 hover:bg-hover"
                 } ${focusId === item.id && isSelected ? "[&>td:first-child]:shadow-[inset_2px_0_0_var(--gc-accent)]" : ""}`}
               >
                 {cols.map((col) => (
                   <td
                     key={col.id}
                     style={{ width: widthOf(col), maxWidth: widthOf(col) }}
-                    className="h-8 overflow-hidden whitespace-nowrap border-b border-line/50 px-2.5 text-left text-ink"
+                    className="h-8 overflow-hidden whitespace-nowrap border-b border-line/60 px-3 text-left text-ink"
                   >
                     {col.render(item)}
                   </td>

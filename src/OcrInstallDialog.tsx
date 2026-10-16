@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Dialog, DialogFooter, DialogHeader, buttonClass } from "./ui";
 import type { OcrInstallStatus, OcrPackOffer } from "./types";
 
 interface Props {
@@ -126,177 +127,171 @@ export function OcrInstallDialog({
   const installed = status?.installed ?? [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ocr-install-title"
-        className="flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
-      >
-        <header className="border-b border-line px-5 py-4">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-accent">Componente necesario</p>
-          <h2 id="ocr-install-title" className="mt-1 text-base font-semibold text-ink">
-            {phase === "done"
-              ? failed.length === 0
-                ? "OCR de subtítulos instalado"
-                : "No se pudo instalar todo"
-              : "Instalar el OCR de subtítulos"}
-          </h2>
-        </header>
+    <Dialog labelledBy="ocr-install-title">
+      <DialogHeader
+        id="ocr-install-title"
+        title={
+          phase === "done"
+            ? failed.length === 0
+              ? "OCR de subtítulos instalado"
+              : "No se pudo instalar todo"
+            : "Instalar el OCR de subtítulos"
+        }
+        subtitle="Componente de Windows"
+      />
 
-        <div className="flex flex-col gap-3 px-5 py-4 text-sm leading-relaxed text-mute">
-          {phase === "ask" ? (
-            <>
-              <p>
-                {context} Para pasar los subtítulos de imagen (PGS) a texto, Windows necesita el paquete de
-                reconocimiento de {offers.length === 1 ? "este idioma" : "estos idiomas"}:
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {offers.map((offer) => (
-                  <span
-                    key={offer.capability}
-                    className="rounded-lg bg-raised px-2 py-0.5 text-xs font-medium text-ink ring-1 ring-line"
-                  >
-                    {offer.label}
-                  </span>
-                ))}
-              </div>
-              <p className="text-xs text-faint">
-                Los instala Windows Update y te pedirá permiso de administrador. El primero puede tardar un buen rato
-                (a veces 10–20 min): Windows descarga y prepara cientos de MB de componentes de idioma; los siguientes
-                van más rápido. Sin {offers.length === 1 ? "él" : "ellos"}, el texto sale aproximado o el subtítulo se
-                guarda como imagen (.sup).
-              </p>
-              {rebootPending ? (
-                <p className="rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs text-danger">
-                  Windows tiene actualizaciones pendientes de reiniciar. Hasta que reinicies, Windows Update suele dejar
-                  estas instalaciones paradas mucho tiempo. Mejor reinicia el PC antes y vuelve a intentarlo.
-                </p>
-              ) : null}
-            </>
-          ) : null}
-
-          {phase === "running" ? (
-            <>
-              <p className="text-ink">
-                {cancelling
-                  ? "Cancelando…"
-                  : status?.current
-                    ? `${status.current} (${Math.min(done + 1, total)}/${total}) · ${packPhase(status)}`
-                    : done === 0
-                      ? "Esperando el permiso de Windows…"
-                      : "Terminando…"}
-              </p>
-              <div className="h-1.5 overflow-hidden rounded-full bg-canvas">
-                <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} />
-              </div>
-              <p className="flex justify-between text-xs text-faint">
-                <span>
-                  {status?.current
-                    ? "Windows Update trabaja por su cuenta; aunque parezca parado, suele seguir avanzando."
-                    : "Si aparece el aviso de Windows, pulsa «Sí» para continuar."}
-                </span>
-                {status?.current && status.elapsedSecs > 0 ? (
-                  <span className="shrink-0 pl-3 tabular-nums">{clock(status.elapsedSecs)}</span>
-                ) : null}
-              </p>
-              {rebootPending && status?.current ? (
-                <p className="text-xs text-danger">
-                  Hay un reinicio de Windows pendiente: si no avanza, cancela, reinicia el PC y vuelve a intentarlo.
-                </p>
-              ) : null}
-            </>
-          ) : null}
-
-          {phase === "done" && status ? (
-            <>
-              {installed.length > 0 ? (
-                <p className="rounded-lg border border-ok/30 bg-ok/10 px-2.5 py-1.5 text-xs text-ink">
-                  Instalado: {installed.map(labelOf).join(", ")}.
-                  {status.restartNeeded ? " Windows pide reiniciar para terminar de aplicarlo." : ""}
-                </p>
-              ) : null}
-              {status.errors.length > 0 ? (
-                <ul className="space-y-1 rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs text-danger">
-                  {status.errors.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              ) : null}
-              {failed.length > 0 ? (
-                <p className="text-xs text-faint">
-                  Lo que no se pudo instalar se sigue procesando con el OCR que ya tienes (texto aproximado) o se guarda
-                  como imagen.
-                </p>
-              ) : null}
-            </>
-          ) : null}
-
-          {error ? <p className="text-xs text-danger">{error}</p> : null}
-        </div>
-
-        <footer className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
-          {phase === "ask" ? (
-            <>
-              <button
-                type="button"
-                onClick={onDecline}
-                className="rounded-xl border border-line bg-raised px-4 py-2 text-sm text-ink hover:bg-hover"
-              >
-                {declineLabel}
-              </button>
-              <button
-                type="button"
-                onClick={() => void install(offers.map((offer) => offer.capability))}
-                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent hover:brightness-110"
-              >
-                Instalar
-              </button>
-            </>
-          ) : null}
-          {phase === "running" ? (
-            <>
-              <button
-                type="button"
-                onClick={() => void cancel()}
-                disabled={cancelling}
-                className="rounded-xl border border-danger/40 bg-raised px-4 py-2 text-sm text-danger hover:bg-hover disabled:opacity-50"
-                title="Corta la instalación; lo ya instalado se queda"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={onDismiss}
-                className="rounded-xl border border-line bg-raised px-4 py-2 text-sm text-ink hover:bg-hover"
-                title="La instalación sigue en segundo plano"
-              >
-                Ocultar
-              </button>
-            </>
-          ) : null}
-          {phase === "done" && status ? (
-            <>
-              {failed.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => void install(failed)}
-                  className="rounded-xl border border-line bg-raised px-4 py-2 text-sm text-ink hover:bg-hover"
+      <div className="flex flex-col gap-3 px-5 pb-5 text-[13px] leading-relaxed text-mute">
+        {phase === "ask" ? (
+          <>
+            <p>
+              {context} Para pasar los subtítulos de imagen (PGS) a texto, Windows necesita el paquete de
+              reconocimiento de {offers.length === 1 ? "este idioma" : "estos idiomas"}:
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {offers.map((offer) => (
+                <span
+                  key={offer.capability}
+                  className="rounded bg-raised px-2 py-0.5 text-xs font-medium text-ink"
                 >
-                  Reintentar
-                </button>
+                  {offer.label}
+                </span>
+              ))}
+            </div>
+            <p className="text-xs text-faint">
+              Los instala Windows Update y te pedirá permiso de administrador. El primero puede tardar un buen rato
+              (a veces 10–20 min): Windows descarga y prepara cientos de MB de componentes de idioma; los siguientes
+              van más rápido. Sin {offers.length === 1 ? "él" : "ellos"}, el texto sale aproximado o el subtítulo se
+              guarda como imagen (.sup).
+            </p>
+            {rebootPending ? (
+              <p className="rounded-md border-l-2 border-danger bg-danger/10 px-3 py-2 text-xs text-danger">
+                Windows tiene actualizaciones pendientes de reiniciar. Hasta que reinicies, Windows Update suele dejar
+                estas instalaciones paradas mucho tiempo. Mejor reinicia el PC antes y vuelve a intentarlo.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        {phase === "running" ? (
+          <>
+            <p className="text-ink">
+              {cancelling
+                ? "Cancelando…"
+                : status?.current
+                  ? `${status.current} (${Math.min(done + 1, total)}/${total}) · ${packPhase(status)}`
+                  : done === 0
+                    ? "Esperando el permiso de Windows…"
+                    : "Terminando…"}
+            </p>
+            <div className="h-1.5 overflow-hidden rounded-full bg-raised">
+              <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} />
+            </div>
+            <p className="flex justify-between text-xs text-faint">
+              <span>
+                {status?.current
+                  ? "Windows Update trabaja por su cuenta; aunque parezca parado, suele seguir avanzando."
+                  : "Si aparece el aviso de Windows, pulsa «Sí» para continuar."}
+              </span>
+              {status?.current && status.elapsedSecs > 0 ? (
+                <span className="shrink-0 pl-3 tabular-nums">{clock(status.elapsedSecs)}</span>
               ) : null}
+            </p>
+            {rebootPending && status?.current ? (
+              <p className="text-xs text-danger">
+                Hay un reinicio de Windows pendiente: si no avanza, cancela, reinicia el PC y vuelve a intentarlo.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        {phase === "done" && status ? (
+          <>
+            {installed.length > 0 ? (
+              <p className="rounded-md border-l-2 border-ok bg-ok/10 px-3 py-2 text-xs text-ink">
+                Instalado: {installed.map(labelOf).join(", ")}.
+                {status.restartNeeded ? " Windows pide reiniciar para terminar de aplicarlo." : ""}
+              </p>
+            ) : null}
+            {status.errors.length > 0 ? (
+              <ul className="space-y-1 rounded-md border-l-2 border-danger bg-danger/10 px-3 py-2 text-xs text-danger">
+                {status.errors.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            ) : null}
+            {failed.length > 0 ? (
+              <p className="text-xs text-faint">
+                Lo que no se pudo instalar se sigue procesando con el OCR que ya tienes (texto aproximado) o se guarda
+                como imagen.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        {error ? <p className="text-xs text-danger">{error}</p> : null}
+      </div>
+
+      <DialogFooter>
+        {phase === "ask" ? (
+          <>
+            <button
+              type="button"
+              onClick={onDecline}
+              className={buttonClass("secondary", "md")}
+            >
+              {declineLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => void install(offers.map((offer) => offer.capability))}
+              className={buttonClass("primary", "md")}
+            >
+              Instalar
+            </button>
+          </>
+        ) : null}
+        {phase === "running" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => void cancel()}
+              disabled={cancelling}
+              className={`${buttonClass("secondary", "md")} text-danger`}
+              title="Corta la instalación; lo ya instalado se queda"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={onDismiss}
+              className={buttonClass("secondary", "md")}
+              title="La instalación sigue en segundo plano"
+            >
+              Ocultar
+            </button>
+          </>
+        ) : null}
+        {phase === "done" && status ? (
+          <>
+            {failed.length > 0 ? (
               <button
                 type="button"
-                onClick={() => onFinished(status)}
-                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent hover:brightness-110"
+                onClick={() => void install(failed)}
+                className={buttonClass("secondary", "md")}
               >
-                Continuar
+                Reintentar
               </button>
-            </>
-          ) : null}
-        </footer>
-      </div>
-    </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => onFinished(status)}
+              className={buttonClass("primary", "md")}
+            >
+              Continuar
+            </button>
+          </>
+        ) : null}
+      </DialogFooter>
+    </Dialog>
   );
 }

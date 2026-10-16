@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { selectTorrentFiles, torrentExtractSummary, wantsExtract } from "./downloadOptions";
 import { formatBytes } from "./format";
 import { IconFile, IconFolder } from "./icons";
+import { Dialog, DialogFooter, DialogHeader, buttonClass, fieldClass } from "./ui";
 import type { DownloadFile, DownloadItem, TorrentDownloadOptions } from "./types";
 
 interface PrepareStatus {
@@ -217,180 +218,150 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="torrent-add-title"
-        className="flex h-[min(760px,100%)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
-      >
-        <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-accent">Añadir torrent</p>
-            <h2 id="torrent-add-title" className="truncate text-lg font-semibold text-ink">
-              {item?.name || "Obteniendo metadatos…"}
-            </h2>
-            <p className="mt-0.5 truncate text-xs text-faint">
-              {item ? item.infoHash : source}
-              {queued > 0 ? ` · ${queued} más en cola` : ""}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={finish}
-            disabled={saving}
-            className="rounded-lg px-2 py-1 text-sm text-mute hover:bg-hover hover:text-ink disabled:opacity-40"
-          >
-            Cerrar
-          </button>
-        </header>
-
-        {phase === "resolving" ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
-            <span className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" />
-            <p className="text-sm text-ink">Leyendo el torrent</p>
-            <p className="max-w-md text-sm text-faint">
-              Si es un magnet, hay que pedir los metadatos a la red. Puede tardar hasta que aparezca algún par.
-            </p>
-          </div>
-        ) : null}
-
-        {phase === "error" ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
-            <p className="text-sm text-danger">{error}</p>
-          </div>
-        ) : null}
-
-        {phase === "ready" && item ? (
+    <Dialog labelledBy="torrent-add-title" className="h-[min(760px,100%)] max-w-5xl">
+      <DialogHeader
+        id="torrent-add-title"
+        title={item?.name || "Añadir torrent"}
+        subtitle={
           <>
-            <div className="grid gap-3 border-b border-line px-5 py-3 sm:grid-cols-[1fr_auto]">
-              <label className="flex min-w-0 flex-col gap-1">
-                <span className="text-[11px] font-medium uppercase tracking-wide text-mute">Guardar en</span>
-                <input
-                  value={outputDir}
-                  onChange={(event) => setOutputDir(event.target.value)}
-                  className="h-10 w-full rounded-xl border border-line bg-raised px-3 text-sm text-ink outline-none focus:border-accent"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => void browseDir()}
-                className="h-10 self-end rounded-xl border border-line bg-raised px-3 text-sm text-ink hover:bg-hover"
-              >
+            {item ? item.infoHash : source}
+            {queued > 0 ? ` · ${queued} más en cola` : ""}
+          </>
+        }
+        onClose={finish}
+        closeDisabled={saving}
+      />
+
+      {phase === "resolving" ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 border-t border-line px-8 text-center">
+          <span className="h-6 w-6 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
+          <p className="text-[13px] font-medium text-ink">Leyendo el torrent…</p>
+          <p className="max-w-md text-xs leading-relaxed text-faint">
+            Si es un magnet, hay que pedir los metadatos a la red. Puede tardar hasta que aparezca algún par.
+          </p>
+        </div>
+      ) : null}
+
+      {phase === "error" ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 border-t border-line px-8 text-center">
+          <p className="text-[13px] text-danger">{error}</p>
+        </div>
+      ) : null}
+
+      {phase === "ready" && item ? (
+        <>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 pb-3">
+            <label className="flex min-w-[280px] flex-1 items-center gap-2">
+              <span className="shrink-0 text-xs text-mute">Guardar en</span>
+              <input
+                value={outputDir}
+                onChange={(event) => setOutputDir(event.target.value)}
+                className={`${fieldClass} h-8 min-w-0 flex-1 text-xs`}
+              />
+              <button type="button" onClick={() => void browseDir()} className={buttonClass("secondary")}>
                 Examinar…
               </button>
-              <label className="flex items-center gap-2 text-sm text-ink sm:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={startNow}
-                  onChange={(event) => setStartNow(event.target.checked)}
-                  className="accent-accent"
-                />
-                Empezar la descarga al añadir
-              </label>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-5 py-2">
-              {(
-                [
-                  ["all", "Todos"],
-                  ["none", "Ninguno"],
-                  ["video", "Sólo vídeo"],
-                  ["audio", "Sólo audio"],
-                  ["nosample", "Sin samples"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => applyPreset(id)}
-                  className="rounded-full bg-raised px-2.5 py-1 text-[11px] text-mute ring-1 ring-line hover:text-ink"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-[1fr_7.5rem] border-b border-line px-5 py-2 text-[11px] font-medium uppercase tracking-wide text-mute">
-              <span className="flex items-center gap-2">
-                <TriBox
-                  checked={item.files.length > 0 && selected.size === item.files.length}
-                  indeterminate={selected.size > 0 && selected.size < item.files.length}
-                  onChange={() => applyPreset(selected.size === item.files.length ? "none" : "all")}
-                />
-                Nombre
-              </span>
-              <span className="text-right">Tamaño</span>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-              {tree.map((node) => (
-                <TreeRow
-                  key={node.id}
-                  node={node}
-                  depth={0}
-                  selected={selected}
-                  expanded={expanded}
-                  onToggleExpand={(id) =>
-                    setExpanded((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(id)) next.delete(id);
-                      else next.add(id);
-                      return next;
-                    })
-                  }
-                  onToggleFiles={(indexes, include) =>
-                    setSelected((prev) => {
-                      const next = new Set(prev);
-                      for (const index of indexes) {
-                        if (include) next.add(index);
-                        else next.delete(index);
-                      }
-                      return next;
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </>
-        ) : null}
-
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-          <div className="min-w-0 text-xs text-mute">
-            {phase === "ready" && item ? (
-              <>
-                <p className="tabular-nums">
-                  {selected.size} de {item.files.length} archivos · {formatBytes(selectedBytes)} de{" "}
-                  {formatBytes(totalBytes)}
-                </p>
-                {extractHint ? <p className="text-faint">{extractHint}</p> : null}
-                {error ? <p className="text-danger">{error}</p> : null}
-              </>
-            ) : (
-              <p>{phase === "error" ? "No se ha añadido nada." : "Esperando la lista de archivos."}</p>
-            )}
+            </label>
+            <label className="flex items-center gap-2 text-xs text-ink">
+              <input
+                type="checkbox"
+                checked={startNow}
+                onChange={(event) => setStartNow(event.target.checked)}
+                className="accent-accent"
+              />
+              Empezar al añadir
+            </label>
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={finish}
-              disabled={saving}
-              className="rounded-xl border border-line bg-raised px-4 py-2 text-sm text-ink hover:bg-hover disabled:opacity-40"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={() => void commit()}
-              disabled={phase !== "ready" || saving || selected.size === 0}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {saving ? "Añadiendo…" : startNow ? "Descargar" : "Añadir en pausa"}
-            </button>
+
+          <div className="flex flex-wrap items-center gap-0.5 border-y border-line bg-header px-3 py-1">
+            <span className="ml-2 mr-1 text-[11px] text-mute">Marcar:</span>
+            {(
+              [
+                ["all", "Todos"],
+                ["none", "Ninguno"],
+                ["video", "Sólo vídeo"],
+                ["audio", "Sólo audio"],
+                ["nosample", "Sin samples"],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" onClick={() => applyPreset(id)} className={buttonClass("ghost")}>
+                {label}
+              </button>
+            ))}
           </div>
-        </footer>
-      </div>
-    </div>
+
+          <div className="grid grid-cols-[1fr_7.5rem] border-b border-line px-5 py-1.5 text-[11px] font-medium text-mute">
+            <span className="flex items-center gap-2 pl-6">
+              <TriBox
+                checked={item.files.length > 0 && selected.size === item.files.length}
+                indeterminate={selected.size > 0 && selected.size < item.files.length}
+                onChange={() => applyPreset(selected.size === item.files.length ? "none" : "all")}
+              />
+              Nombre
+            </span>
+            <span className="text-right">Tamaño</span>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto bg-canvas px-3 py-1">
+            {tree.map((node) => (
+              <TreeRow
+                key={node.id}
+                node={node}
+                depth={0}
+                selected={selected}
+                expanded={expanded}
+                onToggleExpand={(id) =>
+                  setExpanded((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  })
+                }
+                onToggleFiles={(indexes, include) =>
+                  setSelected((prev) => {
+                    const next = new Set(prev);
+                    for (const index of indexes) {
+                      if (include) next.add(index);
+                      else next.delete(index);
+                    }
+                    return next;
+                  })
+                }
+              />
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      <DialogFooter
+        aside={
+          phase === "ready" && item ? (
+            <>
+              <p className="tabular-nums">
+                {selected.size} de {item.files.length} archivos · {formatBytes(selectedBytes)} de {formatBytes(totalBytes)}
+              </p>
+              {extractHint ? <p className="text-faint">{extractHint}</p> : null}
+              {error ? <p className="text-danger">{error}</p> : null}
+            </>
+          ) : (
+            <p>{phase === "error" ? "No se ha añadido nada." : "Esperando la lista de archivos."}</p>
+          )
+        }
+      >
+        <button type="button" onClick={finish} disabled={saving} className={buttonClass("secondary", "md")}>
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={() => void commit()}
+          disabled={phase !== "ready" || saving || selected.size === 0}
+          className={buttonClass("primary", "md")}
+        >
+          {saving ? "Añadiendo…" : startNow ? "Descargar" : "Añadir en pausa"}
+        </button>
+      </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -419,10 +390,10 @@ function TreeRow({
   return (
     <>
       <div
-        className="grid grid-cols-[1fr_7.5rem] items-center gap-2 rounded-lg px-2 py-1 hover:bg-hover"
+        className="grid grid-cols-[1fr_7.5rem] items-center gap-2 rounded px-2 py-1 hover:bg-hover"
         style={{ paddingLeft: `${depth * 16 + 8}px` }}
       >
-        <label className="flex min-w-0 items-center gap-2 text-sm text-ink">
+        <label className="flex min-w-0 items-center gap-2 text-xs text-ink">
           {isDir ? (
             <button
               type="button"
@@ -441,7 +412,7 @@ function TreeRow({
             onChange={() => onToggleFiles(indexes, !checked)}
           />
           {isDir ? (
-            <IconFolder className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <IconFolder className="h-3.5 w-3.5 shrink-0 text-mute" />
           ) : (
             <IconFile className="h-3.5 w-3.5 shrink-0 text-faint" />
           )}

@@ -50,7 +50,6 @@ import { formatSpeed } from "./format";
 import {
   IconArrowDown,
   IconArrowUp,
-  IconChevronDown,
   IconColumns,
   IconCopy,
   IconDownload,
@@ -64,7 +63,16 @@ import {
   IconTrash,
   IconX,
 } from "./icons";
-import { PopupMenu, usePersistentState, type MenuEntry } from "./ui";
+import {
+  EmptyState,
+  MessageBar,
+  PopupMenu,
+  Select,
+  StatusBar,
+  buttonClass,
+  usePersistentState,
+  type MenuEntry,
+} from "./ui";
 import type {
   DownloadAddKind,
   DownloadFile,
@@ -150,6 +158,7 @@ export function DownloadsView({ active }: Props) {
   const [pickerSource, setPickerSource] = useState<string | null>(null);
   const [pickerQueued, setPickerQueued] = useState(0);
   const [ocrPrompt, setOcrPrompt] = useState<OcrPrompt | null>(null);
+  const [dragging, setDragging] = useState(false);
   /** Esperas de OCR que el usuario cerró sin decidir; no se le vuelve a abrir solo. */
   const ocrDismissed = useRef(new Set<string>());
   const pendingFilters = useRef<PendingTorrentFilter[]>([]);
@@ -284,7 +293,10 @@ export function DownloadsView({ active }: Props) {
     let unlisten: (() => void) | undefined;
     getCurrentWebview()
       .onDragDropEvent((event) => {
+        if (event.payload.type === "enter") setDragging(true);
+        if (event.payload.type === "leave") setDragging(false);
         if (event.payload.type !== "drop") return;
+        setDragging(false);
         const torrents = event.payload.paths.filter(isTorrentPath);
         if (torrents.length === 0) {
           setError("Arrastra un archivo .torrent o pega un enlace.");
@@ -298,7 +310,10 @@ export function DownloadsView({ active }: Props) {
       .then((fn) => {
         unlisten = fn;
       });
-    return () => unlisten?.();
+    return () => {
+      unlisten?.();
+      setDragging(false);
+    };
   }, [active, addSource]);
 
   const browseTorrent = async () => {
@@ -757,233 +772,249 @@ export function DownloadsView({ active }: Props) {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-canvas">
-      <header className="flex items-center justify-between gap-4 border-b border-line bg-header px-5 py-2.5">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-base font-semibold tracking-tight text-ink">Descargas</h1>
-          <p className="text-xs text-faint">YouTube, webs y torrents en una sola cola</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-          <span className="inline-flex items-center gap-1 rounded-lg bg-raised px-2 py-1 text-mute ring-1 ring-line">
-            <IconArrowDown className="h-3.5 w-3.5 text-accent" />
-            {formatSpeed(Math.max(totalDown, session?.downSpeed ?? 0))}
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-lg bg-raised px-2 py-1 text-mute ring-1 ring-line">
-            <IconArrowUp className="h-3.5 w-3.5 text-ok" />
-            {formatSpeed(Math.max(totalUp, session?.upSpeed ?? 0))}
-          </span>
-          <span className="rounded-lg bg-raised px-2 py-1 text-mute ring-1 ring-line">
-            {liveCount} activas · {items.length} en total
-          </span>
-        </div>
-      </header>
+      <DownloadsComposer
+        mode={mode}
+        onMode={changeMode}
+        source={source}
+        onSource={setSource}
+        busy={busy}
+        ready={Boolean(session?.ready)}
+        downloadDir={session?.downloadDir ?? ""}
+        media={mediaOpts}
+        onMedia={setMediaOpts}
+        torrent={torrentOpts}
+        onTorrent={setTorrentOpts}
+        onBrowseFolder={() => void browseFolder()}
+        onBrowseTorrent={() => void browseTorrent()}
+        onSubmit={() => void addSource(source)}
+      />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 px-5 py-3">
-        <DownloadsComposer
-          mode={mode}
-          onMode={changeMode}
-          source={source}
-          onSource={setSource}
-          busy={busy}
-          ready={Boolean(session?.ready)}
-          downloadDir={session?.downloadDir ?? ""}
-          media={mediaOpts}
-          onMedia={setMediaOpts}
-          torrent={torrentOpts}
-          onTorrent={setTorrentOpts}
-          notice={notice ?? engineNotice}
-          error={error}
-          onBrowseFolder={() => void browseFolder()}
-          onBrowseTorrent={() => void browseTorrent()}
-          onSubmit={() => void addSource(source)}
+      {error ? (
+        <MessageBar tone="error" onDismiss={() => setError(null)}>
+          {error}
+        </MessageBar>
+      ) : notice ? (
+        <MessageBar tone="info" onDismiss={() => setNotice(null)}>
+          {notice}
+        </MessageBar>
+      ) : null}
+
+      <div className="@container flex h-10 shrink-0 items-center gap-0.5 border-b border-line bg-header px-2">
+        <ToolButton
+          icon={<IconPlay className="h-3.5 w-3.5" />}
+          label="Reanudar"
+          disabled={!anyResumable}
+          onClick={() => void runAction("start", selectedItems.filter(canResume))}
         />
-
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
-          <div className="@container flex items-center gap-1 border-b border-line px-2 py-1.5">
-            <ToolButton
-              icon={<IconPlay className="h-3.5 w-3.5" />}
-              label="Reanudar"
-              disabled={!anyResumable}
-              onClick={() => void runAction("start", selectedItems.filter(canResume))}
+        <ToolButton
+          icon={<IconPause className="h-3.5 w-3.5" />}
+          label="Pausar"
+          disabled={!anyPausable}
+          onClick={() => void runAction("pause", selectedItems.filter(canPause))}
+        />
+        <Divider />
+        <ToolButton
+          icon={<IconFolder className="h-3.5 w-3.5" />}
+          label="Abrir carpeta"
+          disabled={!focused}
+          onClick={() => focused && openFolder(focused)}
+        />
+        {focused && isMissing(focused) ? (
+          <ToolButton
+            icon={<IconFolder className="h-3.5 w-3.5" />}
+            label="Buscar archivos"
+            title="Indica la carpeta donde están ahora los archivos y se devuelven a su sitio, sin descargar nada."
+            onClick={() => void locateFiles(focused)}
+          />
+        ) : null}
+        <ToolButton
+          icon={<IconTracks className="h-3.5 w-3.5" />}
+          label="Sacar pistas"
+          title={
+            selectedItems.some(canExtract)
+              ? "Saca el audio y los subtítulos de cada vídeo ya descargado a archivos sueltos."
+              : "Cuando un torrent termine, aquí sacas su audio y sus subtítulos a archivos sueltos."
+          }
+          disabled={!selectedItems.some(canExtract)}
+          onClick={() => askExtract(selectedItems)}
+        />
+        <Divider />
+        <ToolButton
+          icon={<IconListRemove className="h-3.5 w-3.5" />}
+          label="Quitar"
+          title="Quitar de la lista (los archivos se quedan en el disco)"
+          disabled={selectedItems.length === 0}
+          onClick={() => confirmRemove(selectedItems, false)}
+        />
+        <ToolButton
+          icon={<IconTrash className="h-3.5 w-3.5" />}
+          label="Borrar"
+          title="Borrar de la lista y del disco"
+          danger
+          disabled={selectedItems.length === 0}
+          onClick={() => confirmRemove(selectedItems, true)}
+        />
+        <div className="ml-auto flex items-center gap-1.5 pl-2">
+          <Select
+            label="Estado"
+            title="Filtrar por estado"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            highlight={statusFilter !== "all"}
+            options={STATUS_FILTERS.map((entry) => ({
+              value: entry.id,
+              label: `${entry.label} (${statusCounts[entry.id]})`,
+            }))}
+          />
+          <Select
+            label="Tipo"
+            title="Filtrar por tipo"
+            value={kindFilter}
+            onChange={setKindFilter}
+            highlight={kindFilter !== "all"}
+            options={[
+              { value: "all", label: `Todo (${items.length})` },
+              { value: "media", label: `Web (${mediaCount})` },
+              { value: "torrent", label: `Torrent (${torrentCount})` },
+            ]}
+          />
+          <label className="relative flex items-center">
+            <IconSearch className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-faint" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar"
+              aria-label="Buscar descargas"
+              className="h-7 w-32 rounded-md border border-line-strong bg-field pl-7 pr-6 text-xs text-ink outline-none transition-[width] placeholder:text-faint focus:w-48 focus:border-accent @5xl:w-40"
             />
-            <ToolButton
-              icon={<IconPause className="h-3.5 w-3.5" />}
-              label="Pausar"
-              disabled={!anyPausable}
-              onClick={() => void runAction("pause", selectedItems.filter(canPause))}
-            />
-            <Divider />
-            <ToolButton
-              icon={<IconFolder className="h-3.5 w-3.5" />}
-              label="Carpeta"
-              disabled={!focused}
-              onClick={() => focused && openFolder(focused)}
-            />
-            {focused && isMissing(focused) ? (
-              <ToolButton
-                icon={<IconFolder className="h-3.5 w-3.5" />}
-                label="Buscar archivos"
-                title="Indica la carpeta donde están ahora los archivos y se devuelven a su sitio, sin descargar nada."
-                onClick={() => void locateFiles(focused)}
-              />
+            {search ? (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-1.5 text-faint hover:text-ink"
+                aria-label="Limpiar búsqueda"
+              >
+                <IconX className="h-3 w-3" />
+              </button>
             ) : null}
-            <ToolButton
-              icon={<IconTracks className="h-3.5 w-3.5" />}
-              label="Sacar pistas"
-              title={
-                selectedItems.some(canExtract)
-                  ? "Saca el audio y los subtítulos de cada vídeo ya descargado a archivos sueltos, para oírlos o leerlos aparte del vídeo."
-                  : "Cuando un torrent termine, aquí sacas su audio y sus subtítulos a archivos sueltos, aparte del vídeo."
-              }
-              disabled={!selectedItems.some(canExtract)}
-              onClick={() => askExtract(selectedItems)}
-            />
-            <Divider />
-            <ToolButton
-              icon={<IconListRemove className="h-3.5 w-3.5" />}
-              label="Quitar"
-              disabled={selectedItems.length === 0}
-              onClick={() => confirmRemove(selectedItems, false)}
-            />
-            <ToolButton
-              icon={<IconTrash className="h-3.5 w-3.5" />}
-              label="Borrar"
-              danger
-              disabled={selectedItems.length === 0}
-              onClick={() => confirmRemove(selectedItems, true)}
-            />
-            <div className="ml-auto flex items-center gap-1.5">
-              <FilterSelect
-                label="Estado"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={STATUS_FILTERS.map((entry) => ({
-                  value: entry.id,
-                  label: `${entry.label} (${statusCounts[entry.id]})`,
-                }))}
-              />
-              <FilterSelect
-                label="Tipo"
-                value={kindFilter}
-                onChange={setKindFilter}
-                options={[
-                  { value: "all", label: `Todo (${items.length})` },
-                  { value: "media", label: `Web (${mediaCount})` },
-                  { value: "torrent", label: `Torrent (${torrentCount})` },
-                ]}
-              />
-              <label className="relative flex items-center">
-                <IconSearch className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-faint" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar"
-                  className="h-7 w-28 rounded-lg border border-line bg-raised pl-7 pr-6 text-xs text-ink outline-none transition-[width] placeholder:text-faint focus:w-48 focus:border-accent"
-                />
-                {search ? (
+          </label>
+          <button
+            type="button"
+            onClick={openColumnsMenu}
+            title="Elegir columnas"
+            aria-label="Elegir columnas"
+            className={`${buttonClass("ghost")} w-7 px-0`}
+          >
+            <IconColumns className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <DownloadsTable
+          items={visibleItems}
+          columns={columns}
+          selectedIds={selectedSet}
+          focusId={focused?.id ?? null}
+          onSelect={(ids, focus) => {
+            setSelectedIds(ids);
+            setFocusId(focus);
+          }}
+          onOpen={openFolder}
+          onRowMenu={openRowMenu}
+          onHeaderMenu={openColumnsMenu}
+          onDeleteKey={() => confirmRemove(selectedItems, false)}
+          empty={
+            items.length === 0 ? (
+              <EmptyState icon={<IconDownload className="h-6 w-6" />} title="Todavía no hay descargas">
+                Pega un enlace de YouTube o un magnet arriba, o arrastra un archivo .torrent a la ventana.
+              </EmptyState>
+            ) : (
+              <EmptyState
+                icon={<IconSearch className="h-6 w-6" />}
+                title="Nada coincide con los filtros"
+                action={
                   <button
                     type="button"
-                    onClick={() => setSearch("")}
-                    className="absolute right-1.5 text-faint hover:text-ink"
-                    aria-label="Limpiar búsqueda"
+                    className={buttonClass("secondary")}
+                    onClick={() => {
+                      setStatusFilter("all");
+                      setKindFilter("all");
+                      setSearch("");
+                    }}
                   >
-                    <IconX className="h-3 w-3" />
+                    Quitar filtros
                   </button>
-                ) : null}
-              </label>
-              <ToolButton
-                icon={<IconColumns className="h-3.5 w-3.5" />}
-                label="Columnas"
-                onClick={openColumnsMenu}
+                }
               />
-            </div>
-          </div>
+            )
+          }
+        />
 
-          <DownloadsTable
-            items={visibleItems}
-            columns={columns}
-            selectedIds={selectedSet}
-            focusId={focused?.id ?? null}
-            onSelect={(ids, focus) => {
-              setSelectedIds(ids);
-              setFocusId(focus);
-            }}
-            onOpen={openFolder}
-            onRowMenu={openRowMenu}
-            onHeaderMenu={openColumnsMenu}
-            onDeleteKey={() => confirmRemove(selectedItems, false)}
-            empty={
-              <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-raised text-accent">
-                  <IconDownload className="h-5 w-5" />
-                </span>
-                <p className="text-sm text-ink">
-                  {items.length === 0 ? "Todavía no hay descargas" : "Nada coincide con este filtro"}
-                </p>
-                <p className="max-w-sm text-xs text-faint">
-                  {items.length === 0
-                    ? "Pega un enlace de YouTube o un magnet arriba, o arrastra un .torrent a la ventana."
-                    : "Cambia el filtro de estado, el tipo o la búsqueda."}
-                </p>
-              </div>
-            }
-          />
-
-          {detailsOpen ? (
+        {detailsOpen && focused ? (
+          <div className="flex shrink-0 flex-col border-t border-line" style={{ height: detailsHeight, maxHeight: "60%" }}>
             <div
-              className="flex shrink-0 flex-col border-t border-line"
-              style={{ height: detailsHeight, maxHeight: "50%" }}
-            >
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                onPointerDown={startDetailsResize}
-                className="-mt-1 h-2 shrink-0 cursor-row-resize"
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Cambiar el alto del panel de detalles"
+              onPointerDown={startDetailsResize}
+              className="-mt-1 h-2 shrink-0 cursor-row-resize"
+            />
+            <div className="-mt-1 min-h-0 flex-1">
+              <DownloadDetails
+                item={focused}
+                tab={detailsTab}
+                onTab={setDetailsTab}
+                onClose={() => setDetailsOpen(false)}
+                selectionCount={selectedItems.length}
+                onToggleFile={(item, index, included) => void toggleFile(item, index, included)}
+                onApplyFiles={(item, filter, skip) => void applyFileSelection(item, filter, skip)}
+                onOpenFolder={openFolder}
+                onReveal={(item, file) => void revealFile(item, file)}
+                onCopy={(text, what) => void copyText(text, what)}
+                onInstallOcr={openOcrPrompt}
               />
-              <div className="-mt-1 min-h-0 flex-1">
-                {focused ? (
-                  <DownloadDetails
-                    item={focused}
-                    tab={detailsTab}
-                    onTab={setDetailsTab}
-                    selectionCount={selectedItems.length}
-                    onToggleFile={(item, index, included) => void toggleFile(item, index, included)}
-                    onApplyFiles={(item, filter, skip) => void applyFileSelection(item, filter, skip)}
-                    onOpenFolder={openFolder}
-                    onReveal={(item, file) => void revealFile(item, file)}
-                    onCopy={(text, what) => void copyText(text, what)}
-                    onInstallOcr={openOcrPrompt}
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center px-6 text-center text-xs text-faint">
-                    Selecciona una descarga para ver su estado, archivos y pistas. Clic derecho para más acciones.
-                  </div>
-                )}
-              </div>
             </div>
-          ) : null}
-
-          <div className="flex items-center gap-3 border-t border-line bg-raised/40 px-3 py-1 text-[11px] tabular-nums text-faint">
-            <span>
-              {visibleItems.length} {visibleItems.length === 1 ? "elemento" : "elementos"}
-              {selectedItems.length > 0 ? ` · ${selectedItems.length} seleccionados` : ""}
-            </span>
-            <span className="hidden sm:inline">
-              Ctrl/Mayús para selección múltiple · doble clic abre la carpeta · clic derecho para más
-            </span>
-            <button
-              type="button"
-              onClick={() => setDetailsOpen(!detailsOpen)}
-              className={`ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink ${
-                detailsOpen ? "text-mute" : ""
-              }`}
-              title={detailsOpen ? "Ocultar detalles" : "Mostrar detalles"}
-            >
-              <IconPanel className="h-3 w-3" />
-              Detalles
-            </button>
           </div>
-        </section>
+        ) : null}
+
+        {dragging ? (
+          <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-canvas/90">
+            <p className="text-[13px] font-medium text-ink">Suelta los archivos .torrent para añadirlos</p>
+          </div>
+        ) : null}
       </div>
+
+      <StatusBar>
+        <span>
+          {visibleItems.length === items.length
+            ? `${items.length} ${items.length === 1 ? "descarga" : "descargas"}`
+            : `${visibleItems.length} de ${items.length}`}
+          {selectedItems.length > 1 ? ` · ${selectedItems.length} seleccionadas` : ""}
+          {liveCount > 0 ? ` · ${liveCount} activas` : ""}
+        </span>
+        {engineNotice ? <span className="text-accent-ink">{engineNotice}</span> : null}
+        <span className="ml-auto inline-flex items-center gap-1" title="Velocidad de bajada">
+          <IconArrowDown className="h-3 w-3" />
+          {formatSpeed(Math.max(totalDown, session?.downSpeed ?? 0))}
+        </span>
+        <span className="inline-flex items-center gap-1" title="Velocidad de subida">
+          <IconArrowUp className="h-3 w-3" />
+          {formatSpeed(Math.max(totalUp, session?.upSpeed ?? 0))}
+        </span>
+        <button
+          type="button"
+          onClick={() => setDetailsOpen(!detailsOpen)}
+          aria-pressed={detailsOpen}
+          className={`-mr-2 inline-flex h-5 items-center gap-1 rounded px-1.5 hover:bg-hover hover:text-ink ${
+            detailsOpen ? "text-ink" : ""
+          }`}
+          title={detailsOpen ? "Ocultar el panel de detalles" : "Mostrar el panel de detalles"}
+        >
+          <IconPanel className="h-3 w-3" />
+          Detalles
+        </button>
+      </StatusBar>
 
       {menu ? (
         <PopupMenu
@@ -1066,13 +1097,12 @@ function ToolButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-label={label}
       title={disabled ? undefined : hint}
-      className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs transition hover:bg-hover disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent ${
-        danger ? "text-danger" : "text-ink"
-      }`}
+      className={`${buttonClass(danger ? "danger" : "ghost")} ${danger ? "" : "text-ink"} min-w-7`}
     >
       {icon}
-      <span className="hidden @4xl:inline">{label}</span>
+      <span className="hidden @5xl:inline">{label}</span>
     </button>
   );
   // Un botón desactivado no muestra el texto de ayuda; el span sí.
@@ -1085,39 +1115,6 @@ function ToolButton({
   );
 }
 
-function FilterSelect<T extends string>({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: T;
-  onChange: (value: T) => void;
-  options: { value: T; label: string }[];
-}) {
-  const filtered = value !== "all";
-  return (
-    <label className="relative flex items-center" title={`Filtrar por ${label.toLowerCase()}`}>
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className={`h-7 appearance-none rounded-lg border pl-2 pr-6 text-xs outline-none focus:border-accent ${
-          filtered ? "border-accent/60 bg-accent/10 font-medium text-accent" : "border-line bg-raised text-ink"
-        }`}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <IconChevronDown className="pointer-events-none absolute right-1.5 h-3.5 w-3.5 text-faint" />
-    </label>
-  );
-}
-
 function Divider() {
-  return <span className="mx-0.5 h-4 w-px bg-line" />;
+  return <span className="mx-1 h-4 w-px bg-line-strong" />;
 }

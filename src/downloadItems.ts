@@ -72,10 +72,10 @@ export function isFinished(item: DownloadItem) {
 
 export function statusTone(status: string) {
   if (status === "error" || status === "missing") return "text-danger";
-  if (status === "extracting" || status === "extractQueued") return "text-accent";
+  if (status === "extracting" || status === "extractQueued") return "text-accent-ink";
   if (status === "done" || status === "seeding") return "text-ok";
   if (status === "paused" || status === "checking" || status === "queued") return "text-mute";
-  return "text-accent";
+  return "text-ink";
 }
 
 export function statusDot(status: string) {
@@ -86,12 +86,25 @@ export function statusDot(status: string) {
   return "bg-accent";
 }
 
+/** Máximo mostrado por extracción en curso: cada paso empieza en 0 y la barra no debe retroceder. */
+const extractShown = new Map<string, number>();
+
+/** Avance de la extracción: vídeos terminados más lo que lleve el paso en curso del actual. */
+export function extractPercent(item: DownloadItem) {
+  const prev = extractShown.get(item.id) ?? 0;
+  // En cola o esperando el OCR: se queda donde iba.
+  if (item.extractStatus !== "extracting") return prev;
+  const total = Math.max(1, item.extractVideos ?? 1);
+  const current = Math.min(total, Math.max(1, item.extractVideo ?? 1));
+  const step = Math.min(100, Math.max(0, item.extractStepPercent ?? 0));
+  const percent = Math.max(prev, Math.min(99, ((current - 1 + step / 100) / total) * 100));
+  extractShown.set(item.id, percent);
+  return percent;
+}
+
 export function shownPercent(item: DownloadItem) {
-  if (extractionPending(item)) {
-    const total = item.extractVideos ?? 0;
-    if (total > 1) return Math.min(99, (Math.max(0, (item.extractVideo ?? 1) - 1) / total) * 100);
-    return 99;
-  }
+  if (extractionPending(item)) return extractPercent(item);
+  extractShown.delete(item.id);
   if (item.status === "done" || item.status === "seeding") return 100;
   return Math.max(0, Math.min(99.9, item.percent));
 }

@@ -13,8 +13,8 @@ import {
   statusTone,
 } from "./downloadItems";
 import { formatBytes, formatEta, formatSpeed } from "./format";
-import { IconCopy, IconFolder } from "./icons";
-import { FieldLabel, Segmented, selectClass } from "./ui";
+import { IconCopy, IconFolder, IconX } from "./icons";
+import { FieldLabel, Tabs, buttonClass, selectClass } from "./ui";
 import type {
   DownloadFile,
   DownloadItem,
@@ -38,6 +38,7 @@ interface Props {
   item: DownloadItem;
   tab: DetailsTab;
   onTab: (tab: DetailsTab) => void;
+  onClose: () => void;
   selectionCount: number;
   onToggleFile: (item: DownloadItem, index: number, included: boolean) => void;
   onApplyFiles: (item: DownloadItem, filter: TorrentFileFilter, skipSamples: boolean) => void;
@@ -49,15 +50,14 @@ interface Props {
 }
 
 export function DownloadDetails(props: Props) {
-  const { item, tab, onTab, selectionCount } = props;
+  const { item, tab, onTab, onClose, selectionCount } = props;
   const active = tab;
   const pickedFiles = item.files.filter((file) => file.included).length;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-3 border-b border-line px-3 py-1.5">
-        <Segmented
-          size="xs"
+      <div className="flex h-9 shrink-0 items-stretch gap-4 border-b border-line bg-header pl-4 pr-2">
+        <Tabs
           value={active}
           onChange={onTab}
           options={[
@@ -69,16 +69,21 @@ export function DownloadDetails(props: Props) {
             { value: "tracks" as const, label: "Pistas" },
           ]}
         />
-        <p className="min-w-0 flex-1 truncate text-xs font-medium text-ink" title={item.name}>
-          {item.name}
+        <p className="flex min-w-0 flex-1 items-center gap-2 text-xs text-mute" title={item.name}>
+          <span className="truncate">{item.name}</span>
+          {selectionCount > 1 ? <span className="shrink-0 text-faint">· {selectionCount} seleccionadas</span> : null}
         </p>
-        {selectionCount > 1 ? (
-          <span className="shrink-0 rounded-md bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
-            {selectionCount} seleccionadas
-          </span>
-        ) : null}
+        <button
+          type="button"
+          onClick={onClose}
+          title="Ocultar el panel de detalles"
+          aria-label="Ocultar el panel de detalles"
+          className={`${buttonClass("ghost")} w-7 self-center px-0`}
+        >
+          <IconX className="h-3.5 w-3.5" />
+        </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {active === "general" ? <GeneralTab {...props} /> : null}
         {active === "files" ? <FilesTab {...props} /> : null}
         {active === "tracks" ? <TracksTab key={item.id} item={item} /> : null}
@@ -104,9 +109,9 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
   return (
     <div className="flex flex-col gap-3">
       {item.error ? (
-        <p className="rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs text-danger">{item.error}</p>
+        <Callout tone="error">{item.error}</Callout>
       ) : null}
-      <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
         <Stat label="Estado" tone={statusTone(displayStatus(item))}>
           {STATUS_LABEL[displayStatus(item)] ?? item.status}
         </Stat>
@@ -153,23 +158,23 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
         </div>
       ) : null}
       {isTorrent ? <ExtractMessages item={item} onInstallOcr={onInstallOcr} /> : null}
-      <div className="flex flex-col gap-1.5 border-t border-line/60 pt-3">
+      <div className="flex flex-col gap-1 border-t border-line pt-3">
         <DetailLine label="Carpeta" value={item.outputDir}>
           <button
             type="button"
             onClick={() => onOpenFolder(item)}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-mute hover:bg-hover hover:text-ink"
+            className={buttonClass("ghost")}
           >
-            <IconFolder className="h-3 w-3" /> Abrir
+            <IconFolder className="h-3.5 w-3.5" /> Abrir
           </button>
         </DetailLine>
         <DetailLine label={isTorrent ? "Magnet" : "Enlace"} value={origin}>
           <button
             type="button"
             onClick={() => onCopy(origin, isTorrent ? "Magnet" : "Enlace")}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-mute hover:bg-hover hover:text-ink"
+            className={buttonClass("ghost")}
           >
-            <IconCopy className="h-3 w-3" /> Copiar
+            <IconCopy className="h-3.5 w-3.5" /> Copiar
           </button>
         </DetailLine>
         {isTorrent && item.infoHash ? <DetailLine label="Infohash" value={item.infoHash} /> : null}
@@ -189,41 +194,37 @@ function ExtractMessages({ item, onInstallOcr }: { item: DownloadItem; onInstall
   return (
     <div className="flex flex-col gap-1.5">
       {waiting.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-xs text-ink">
-          <span className="min-w-0 flex-1">
-            Para pasar los subtítulos a texto falta el OCR de {langs(waiting)}. La extracción espera a que decidas.
-          </span>
-          <button
-            type="button"
-            onClick={() => onInstallOcr(item, waiting, true)}
-            className="rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-on-accent hover:brightness-110"
-          >
-            Decidir…
-          </button>
-        </div>
+        <Callout
+          tone="info"
+          action={
+            <button type="button" onClick={() => onInstallOcr(item, waiting, true)} className={buttonClass("primary")}>
+              Decidir…
+            </button>
+          }
+        >
+          Para pasar los subtítulos a texto falta el OCR de {langs(waiting)}. La extracción espera a que decidas.
+        </Callout>
       ) : null}
       {error ? (
-        <p className="rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs leading-snug text-danger">
-          {error}
-        </p>
+        <Callout tone="error">{error}</Callout>
       ) : null}
       {notes.length > 0 ? (
-        <ul className="space-y-1 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-xs leading-snug text-ink">
-          {notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-          {suggest.length > 0 ? (
-            <li className="pt-0.5">
-              <button
-                type="button"
-                onClick={() => onInstallOcr(item, suggest, false)}
-                className="rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-on-accent hover:brightness-110"
-              >
+        <Callout
+          tone="info"
+          action={
+            suggest.length > 0 ? (
+              <button type="button" onClick={() => onInstallOcr(item, suggest, false)} className={buttonClass("secondary")}>
                 Instalar OCR de {langs(suggest)} y volver a extraer
               </button>
-            </li>
-          ) : null}
-        </ul>
+            ) : null
+          }
+        >
+          <ul className="space-y-1">
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </Callout>
       ) : null}
     </div>
   );
@@ -232,7 +233,7 @@ function ExtractMessages({ item, onInstallOcr }: { item: DownloadItem; onInstall
 function DetailLine({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-xs">
-      <span className="w-20 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</span>
+      <span className="w-20 shrink-0 text-[11px] text-mute">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mute" title={value}>
         {value || "—"}
       </span>
@@ -251,8 +252,8 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
   return (
     <div className="flex flex-col gap-2">
       {isTorrent ? (
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-faint">Marcar</span>
+        <div className="-ml-2 flex flex-wrap items-center gap-0.5">
+          <span className="ml-2 mr-1 text-[11px] text-mute">Marcar:</span>
           {(
             [
               ["Todos", "all", false],
@@ -265,7 +266,7 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
               key={label}
               type="button"
               onClick={() => onApplyFiles(item, filter, skip)}
-              className="rounded-md bg-raised px-2 py-0.5 text-[11px] text-mute ring-1 ring-line hover:text-ink"
+              className={buttonClass("ghost")}
             >
               {label}
             </button>
@@ -280,10 +281,10 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
           <col style={{ width: 64 }} />
         </colgroup>
         <thead>
-          <tr className="text-[10px] font-semibold uppercase tracking-wider text-faint">
-            <th className="border-b border-line pb-1 text-left font-semibold">Archivo</th>
-            <th className="border-b border-line pb-1 text-right font-semibold">Tamaño</th>
-            {isTorrent ? <th className="border-b border-line pb-1 pl-3 text-left font-semibold">Progreso</th> : null}
+          <tr className="text-[11px] text-mute">
+            <th className="border-b border-line pb-1 text-left font-medium">Archivo</th>
+            <th className="border-b border-line pb-1 text-right font-medium">Tamaño</th>
+            {isTorrent ? <th className="border-b border-line pb-1 pl-3 text-left font-medium">Progreso</th> : null}
             <th className="border-b border-line pb-1" />
           </tr>
         </thead>
@@ -308,7 +309,7 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
                       />
                     ) : null}
                     <span className="min-w-0 truncate" title={file.name}>
-                      <span className={faint ? "text-faint" : isSubtitleFile(file.name) ? "text-sky-400" : "text-ink"}>
+                      <span className={faint ? "text-faint" : isSubtitleFile(file.name) ? "text-info" : "text-ink"}>
                         {base}
                       </span>
                       {dir ? <span className="ml-1.5 text-[10px] text-faint">{dir}</span> : null}
@@ -319,7 +320,7 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
                 {isTorrent ? (
                   <td className="py-1 pl-3">
                     <span className="flex items-center gap-1.5">
-                      <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-canvas">
+                      <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-raised">
                         <span
                           className={`block h-full rounded-full ${pct >= 100 ? "bg-ok" : "bg-accent"}`}
                           style={{ width: `${file.included ? pct : 0}%` }}
@@ -335,7 +336,7 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
                   <button
                     type="button"
                     onClick={() => onReveal(item, file)}
-                    className="rounded px-1.5 py-0.5 text-[11px] text-mute hover:bg-raised hover:text-ink"
+                    className={`${buttonClass("ghost")} h-6`}
                     title="Mostrar en la carpeta"
                   >
                     Mostrar
@@ -522,7 +523,7 @@ function ExtractedFiles({ item }: { item: DownloadItem }) {
   const files = item.extractedFiles ?? [];
   if (item.kind !== "torrent" || files.length === 0) return null;
   return (
-    <div className="min-w-0 border-t border-line pt-2">
+    <div className="min-w-0 border-t border-line pt-3">
       <FieldLabel>Extraídas · {files.length}</FieldLabel>
       <ul className="mt-1 space-y-0.5">
         {files.map((path) => (
@@ -630,4 +631,25 @@ function channelLabel(stream: MediaStreamInfo) {
   if (stream.channels === 6) return "5.1";
   if (stream.channels === 8) return "7.1";
   return null;
+}
+
+function Callout({
+  tone,
+  action,
+  children,
+}: {
+  tone: "error" | "info";
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border-l-2 px-3 py-2 text-xs leading-snug ${
+        tone === "error" ? "border-danger bg-danger/10 text-danger" : "border-accent bg-accent/10 text-ink"
+      }`}
+    >
+      <div className="min-w-0 flex-1">{children}</div>
+      {action}
+    </div>
+  );
 }

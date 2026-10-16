@@ -3,11 +3,22 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { DropZone } from "./DropZone";
-import { FormatPicker } from "./FormatPicker";
-import { IconFolder } from "./icons";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { IconConvert, IconFile, IconMusic, IconPlus, IconSubtitles, IconX } from "./icons";
 import { JobList } from "./JobList";
 import { OcrInstallDialog } from "./OcrInstallDialog";
+import {
+  CommandBar,
+  EmptyState,
+  FolderButton,
+  MessageBar,
+  PaneHeader,
+  Segmented,
+  Select,
+  StatusBar,
+  buttonClass,
+  fieldClass,
+} from "./ui";
 import {
   AUDIO_FORMATS,
   SUB_FORMATS,
@@ -22,6 +33,12 @@ import {
 } from "./types";
 
 const OUTPUT_KEY = "godconv-output-dir";
+
+const QUALITY_OPTIONS: { value: Quality; label: string }[] = [
+  { value: "alta", label: "Alta" },
+  { value: "media", label: "Media" },
+  { value: "original", label: "Máxima (original)" },
+];
 
 interface Props {
   active: boolean;
@@ -39,6 +56,7 @@ export function ConvertView({ active }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ocrOffers, setOcrOffers] = useState<OcrPackOffer[] | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     setFormat(mode === "audio" ? "mp3" : "srt");
@@ -110,7 +128,10 @@ export function ConvertView({ active }: Props) {
     if (active) {
       getCurrentWebview()
         .onDragDropEvent((event) => {
+          if (event.payload.type === "enter") setDragging(true);
+          if (event.payload.type === "leave") setDragging(false);
           if (event.payload.type === "drop") {
+            setDragging(false);
             void addPaths(event.payload.paths);
           }
         })
@@ -123,6 +144,7 @@ export function ConvertView({ active }: Props) {
       unlistenDrop?.();
       unlistenProgress?.();
       unlistenDone?.();
+      setDragging(false);
     };
   }, [active, addPaths]);
 
@@ -137,7 +159,7 @@ export function ConvertView({ active }: Props) {
   };
 
   const browseFolder = async () => {
-    const selected = await open({ directory: true, title: "Carpeta de salida" });
+    const selected = await open({ directory: true, title: "Carpeta de salida", defaultPath: outputDir || undefined });
     if (typeof selected === "string" && selected) {
       setOutputDir(selected);
       localStorage.setItem(OUTPUT_KEY, selected);
@@ -230,6 +252,14 @@ export function ConvertView({ active }: Props) {
     );
   };
 
+  const reveal = async (job: UiJob) => {
+    try {
+      await revealItemInDir(job.output);
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   const kindLabel = (kind: string) => {
     if (kind === "audio") return "Audio";
     if (kind === "subtitle") return "Subtítulos";
@@ -237,76 +267,158 @@ export function ConvertView({ active }: Props) {
     return kind;
   };
 
+  const running = jobs.filter((job) => job.status === "queued" || job.status === "running").length;
+  const finished = jobs.length - running;
   const convertDisabled = busy || relevant.length === 0 || !outputDir;
   const convertHint =
     relevant.length === 0
-      ? "Añade archivos a la izquierda."
+      ? "Añade archivos para convertir."
       : !outputDir
         ? "Elige una carpeta de salida."
         : `${relevant.length} archivo${relevant.length === 1 ? "" : "s"} → ${format.toUpperCase()}`;
 
+  const main = (
+    <>
+      <Segmented
+        size="md"
+        label="Qué convertir"
+        value={mode}
+        onChange={setMode}
+        options={[
+          {
+            value: "audio",
+            label: (
+              <>
+                <IconMusic className="h-4 w-4" /> Audio
+              </>
+            ),
+          },
+          {
+            value: "subtitles",
+            label: (
+              <>
+                <IconSubtitles className="h-4 w-4" /> Subtítulos
+              </>
+            ),
+          },
+        ]}
+      />
+      <button
+        type="button"
+        onClick={() => void browseFiles()}
+        className={`${fieldClass} flex min-w-0 flex-1 items-center gap-2.5 text-left hover:border-accent/60`}
+      >
+        <IconFile className="h-4 w-4 shrink-0 text-faint" />
+        <span className="truncate text-faint">
+          {mode === "audio"
+            ? "Añade audio o vídeo: arrástralo a la ventana o pulsa para elegir"
+            : "Añade subtítulos o vídeos: arrástralos a la ventana o pulsa para elegir"}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => void convert()}
+        disabled={convertDisabled}
+        title={convertHint}
+        className={`${buttonClass("primary", "md")} min-w-[112px]`}
+      >
+        <IconConvert className="h-4 w-4" />
+        {busy ? "Preparando…" : `Convertir a ${format.toUpperCase()}`}
+      </button>
+    </>
+  );
+
+  const meta = (
+    <>
+      <span className="flex items-center gap-1.5 pl-1.5">
+        <Select
+          label="Formato"
+          value={format}
+          onChange={setFormat}
+          options={(mode === "audio" ? AUDIO_FORMATS : SUB_FORMATS).map((item) => ({
+            value: item,
+            label: item.toUpperCase(),
+          }))}
+        />
+        {mode === "audio" ? (
+          <Select label="Calidad" value={quality} onChange={setQuality} options={QUALITY_OPTIONS} />
+        ) : null}
+      </span>
+      <FolderButton path={outputDir} onClick={() => void browseFolder()} />
+    </>
+  );
+
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-canvas">
-      <header className="flex items-center justify-between gap-4 border-b border-line bg-header px-6 py-4">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">Conversión</p>
-          <h1 className="text-lg font-semibold tracking-tight text-ink">Audio y subtítulos</h1>
-        </div>
-        <div className="flex rounded-full bg-raised p-1 ring-1 ring-line">
-          {(["audio", "subtitles"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setMode(item)}
-              className={`rounded-full px-4 py-1.5 text-sm transition ${
-                mode === item ? "bg-accent font-medium text-on-accent" : "text-mute hover:text-ink"
-              }`}
-            >
-              {item === "audio" ? "Audio" : "Subtítulos"}
-            </button>
-          ))}
-        </div>
-      </header>
+      <CommandBar main={main} meta={meta} />
 
-      <main className="flex min-h-0 flex-1 gap-5 px-6 py-5">
-        <section className="flex w-[46%] min-w-[320px] flex-col gap-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-mute">1 · Archivos</p>
-          <DropZone
-            label="Arrastra archivos aquí"
-            hint={
-              mode === "audio"
-                ? "MP3, WAV, FLAC, M4A, MKV… o pulsa para elegir"
-                : "SRT, VTT, ASS, LRC, SUP/PGS… El PGS se pasa a texto con OCR"
-            }
-            onPaths={addPaths}
-            onBrowse={browseFiles}
-          />
+      {error ? (
+        <MessageBar tone="error" onDismiss={() => setError(null)}>
+          {error}
+        </MessageBar>
+      ) : null}
 
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-card">
+      <div className="relative flex min-h-0 flex-1">
+        <section className="flex min-w-0 flex-1 flex-col">
+          <PaneHeader title="Archivos" count={relevant.length}>
+            {relevant.length > 0 ? (
+              <>
+                <button type="button" onClick={() => void browseFiles()} className={buttonClass("ghost")}>
+                  <IconPlus className="h-3.5 w-3.5" /> Añadir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const gone = new Set(relevant.map((file) => file.path));
+                    setFiles((prev) => prev.filter((file) => !gone.has(file.path)));
+                  }}
+                  className={buttonClass("ghost")}
+                >
+                  Vaciar
+                </button>
+              </>
+            ) : null}
+          </PaneHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {relevant.length === 0 ? (
-              <p className="px-4 py-10 text-center text-sm text-faint">
-                Todavía no hay archivos en la cola.
-                <br />
-                Arrástralos o pulsa la zona de arriba.
-              </p>
+              <EmptyState
+                icon={<IconFile className="h-6 w-6" />}
+                title="Arrastra archivos aquí"
+                action={
+                  <button type="button" onClick={() => void browseFiles()} className={buttonClass("secondary")}>
+                    Elegir archivos…
+                  </button>
+                }
+              >
+                {mode === "audio"
+                  ? "MP3, WAV, FLAC, M4A, MKV… Se convierte el audio de cada archivo."
+                  : "SRT, VTT, ASS, LRC, SUP/PGS… Los subtítulos de imagen (PGS) se pasan a texto con OCR."}
+              </EmptyState>
             ) : (
-              <ul className="divide-y divide-line">
+              <ul>
                 {relevant.map((file) => (
-                  <li key={file.path} className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-hover">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm text-ink">{file.name}</p>
-                      <p className="text-xs text-mute">
-                        {kindLabel(file.kind)} · {file.formatName.toUpperCase()}
-                        {file.durationMs ? ` · ${(file.durationMs / 1000).toFixed(0)}s` : ""}
+                  <li
+                    key={file.path}
+                    className="group flex items-center gap-3 border-b border-line/60 py-2 pl-4 pr-2 hover:bg-hover"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs text-ink" title={file.path}>
+                        {file.name}
                       </p>
-                      {file.warning ? <p className="mt-1 text-xs text-accent">{file.warning}</p> : null}
+                      <p className="truncate text-[11px] text-faint">
+                        {kindLabel(file.kind)} · {file.formatName.toUpperCase()}
+                        {file.durationMs ? ` · ${(file.durationMs / 1000).toFixed(0)} s` : ""}
+                      </p>
+                      {file.warning ? <p className="mt-0.5 text-[11px] text-accent-ink">{file.warning}</p> : null}
                     </div>
                     <button
                       type="button"
                       onClick={() => setFiles((prev) => prev.filter((item) => item.path !== file.path))}
-                      className="text-xs text-mute hover:text-ink"
+                      title="Quitar de la lista"
+                      aria-label={`Quitar ${file.name}`}
+                      className={`${buttonClass("ghost")} w-7 px-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100`}
                     >
-                      Quitar
+                      <IconX className="h-3.5 w-3.5" />
                     </button>
                   </li>
                 ))}
@@ -315,48 +427,36 @@ export function ConvertView({ active }: Props) {
           </div>
         </section>
 
-        <section className="flex min-w-0 flex-1 flex-col gap-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-mute">2 · Destino</p>
-          <div className="rounded-2xl border border-line bg-card p-4">
-            <FormatPicker
-              formats={mode === "audio" ? AUDIO_FORMATS : SUB_FORMATS}
-              format={format}
-              onFormat={setFormat}
-              quality={quality}
-              onQuality={setQuality}
-              showQuality={mode === "audio"}
-            />
-
-            <label className="mt-3 flex flex-col gap-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-mute">Carpeta de salida</span>
+        <section className="flex w-[44%] min-w-[300px] flex-col border-l border-line">
+          <PaneHeader title="Conversiones" count={jobs.length}>
+            {finished > 0 ? (
               <button
                 type="button"
-                onClick={browseFolder}
-                className="flex h-10 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-left text-sm text-ink hover:bg-hover"
+                onClick={() =>
+                  setJobs((prev) => prev.filter((job) => job.status === "queued" || job.status === "running"))
+                }
+                className={buttonClass("ghost")}
               >
-                <IconFolder className="h-4 w-4 shrink-0 text-mute" />
-                <span className={`truncate ${outputDir ? "" : "text-faint"}`}>
-                  {outputDir || "Elegir carpeta…"}
-                </span>
+                Limpiar terminadas
               </button>
-            </label>
-
-            <button
-              type="button"
-              onClick={convert}
-              disabled={convertDisabled}
-              className="mt-3 h-11 w-full rounded-xl bg-accent text-sm font-semibold text-on-accent transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {busy ? "Preparando…" : `Convertir a ${format.toUpperCase()}`}
-            </button>
-            <p className="mt-2 text-xs text-mute">{convertHint}</p>
-            {error ? <p className="mt-2 text-sm text-danger">{error}</p> : null}
-          </div>
-
-          <p className="pt-1 text-xs font-medium uppercase tracking-wide text-mute">3 · Trabajos</p>
-          <JobList jobs={jobs} onCancel={cancel} />
+            ) : null}
+          </PaneHeader>
+          <JobList jobs={jobs} onCancel={(id) => void cancel(id)} onReveal={(job) => void reveal(job)} />
         </section>
-      </main>
+
+        {dragging ? (
+          <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-canvas/90">
+            <p className="text-[13px] font-medium text-ink">Suelta los archivos para añadirlos</p>
+          </div>
+        ) : null}
+      </div>
+
+      <StatusBar>
+        <span>
+          {relevant.length} {relevant.length === 1 ? "archivo" : "archivos"}
+          {running > 0 ? ` · ${running} ${running === 1 ? "conversión en curso" : "conversiones en curso"}` : ""}
+        </span>
+      </StatusBar>
 
       {ocrOffers ? (
         <OcrInstallDialog

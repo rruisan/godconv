@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { IconConvert } from "./icons";
+import { EmptyState, buttonClass } from "./ui";
 import type { UiJob } from "./types";
 
 interface Props {
   jobs: UiJob[];
   onCancel: (id: string) => void;
+  onReveal: (job: UiJob) => void;
 }
 
 function pad(n: number) {
@@ -56,7 +59,8 @@ function statusLabel(job: UiJob) {
   return null;
 }
 
-export function JobList({ jobs, onCancel }: Props) {
+
+export function JobList({ jobs, onCancel, onReveal }: Props) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -68,14 +72,16 @@ export function JobList({ jobs, onCancel }: Props) {
 
   if (jobs.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-dashed border-line bg-raised px-4 py-8 text-center text-sm text-faint">
-        Aquí verás el progreso de cada conversión.
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <EmptyState icon={<IconConvert className="h-6 w-6" />} title="Sin conversiones">
+          Aquí verás el progreso de cada archivo al convertir.
+        </EmptyState>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+    <ul className="min-h-0 flex-1 overflow-y-auto">
       {jobs.map((job) => {
         const eta = liveEta(job, now);
         const elapsed = liveElapsed(job, now);
@@ -83,79 +89,69 @@ export function JobList({ jobs, onCancel }: Props) {
         const percent = job.status === "done" ? 100 : Math.max(0, job.percent);
         const shown = job.status === "running" ? Math.max(1, Math.round(percent)) : Math.floor(percent);
         const doneLabel = statusLabel(job);
+        const live = job.status === "queued" || job.status === "running";
+        const failed = job.status === "error" || job.status === "cancelled";
+        const detail =
+          job.status === "queued"
+            ? "Esperando turno"
+            : job.status === "running"
+              ? [
+                  job.stage,
+                  eta != null ? formatEta(eta) : percent >= 2 ? null : "calculando tiempo…",
+                  `${formatClock(elapsed)} transcurridos`,
+                  encoded > 0.2 ? `${formatClock(encoded)} de ${job.mode === "audio" ? "audio" : "subtítulos"}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : job.status === "done"
+                ? job.output
+                : null;
         return (
-          <div key={job.id} className="rounded-xl border border-line bg-card px-3 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm text-ink">{job.name}</p>
-                <p className="truncate text-xs text-faint">{job.output}</p>
-              </div>
-              {(job.status === "queued" || job.status === "running") && (
-                <button
-                  type="button"
-                  onClick={() => onCancel(job.id)}
-                  className="shrink-0 rounded-lg px-2 py-1 text-xs text-mute hover:bg-hover hover:text-ink"
-                >
-                  Cancelar
-                </button>
-              )}
-            </div>
-
-            <div className="mt-2 flex items-baseline justify-between gap-3">
+          <li key={job.id} className="border-b border-line/60 py-2.5 pl-4 pr-2">
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1 truncate text-xs text-ink" title={job.input}>
+                {job.name}
+              </p>
               <span
-                className={`text-lg font-semibold tabular-nums ${
-                  job.status === "done"
-                    ? "text-ok"
-                    : job.status === "error" || job.status === "cancelled"
-                      ? "text-danger"
-                      : "text-accent"
+                className={`shrink-0 text-xs tabular-nums ${
+                  job.status === "done" ? "text-ok" : failed ? "text-danger" : "text-mute"
                 }`}
               >
-                {doneLabel && job.status !== "queued"
-                  ? doneLabel === "Listo"
-                    ? "100%"
-                    : doneLabel
-                  : `${Math.min(99, shown)}%`}
+                {doneLabel && job.status !== "queued" ? doneLabel : `${Math.min(99, shown)}%`}
               </span>
-              <span className="text-right text-xs tabular-nums text-mute">
-                {job.status === "queued"
-                  ? "Esperando turno"
-                  : job.status === "running"
-                    ? [
-                        job.stage,
-                        eta != null ? formatEta(eta) : percent >= 2 ? null : "calculando tiempo…",
-                        `${formatClock(elapsed)} transcurridos`,
-                        encoded > 0.2
-                          ? `${formatClock(encoded)} de ${job.mode === "audio" ? "audio" : "subtítulos"}`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : job.status === "done"
-                      ? "Terminado"
-                      : ""}
-              </span>
+              {live ? (
+                <button type="button" onClick={() => onCancel(job.id)} className={buttonClass("ghost")}>
+                  Cancelar
+                </button>
+              ) : job.status === "done" ? (
+                <button type="button" onClick={() => onReveal(job)} className={buttonClass("ghost")}>
+                  Mostrar
+                </button>
+              ) : null}
             </div>
 
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-raised">
-              <div
-                className={`h-full rounded-full ${
-                  job.status === "error" || job.status === "cancelled" ? "bg-danger" : "bg-accent"
-                } ${job.status === "running" && percent < 2 ? "animate-pulse" : ""}`}
-                style={{
-                  width: `${
-                    job.status === "done"
-                      ? 100
-                      : Math.min(100, Math.max(percent, job.status === "queued" ? 0 : percent > 0 ? percent : 4))
-                  }%`,
-                  transition: "width 200ms linear",
-                }}
-              />
-            </div>
-            {job.error ? <p className="mt-1.5 line-clamp-2 text-xs text-danger">{job.error}</p> : null}
-          </div>
+            {live ? (
+              <div className="mr-2 mt-1.5 h-1 overflow-hidden rounded-full bg-raised">
+                <div
+                  className={`h-full rounded-full bg-accent ${job.status === "running" && percent < 2 ? "animate-pulse" : ""}`}
+                  style={{
+                    width: `${Math.min(100, Math.max(percent, job.status === "queued" ? 0 : percent > 0 ? percent : 4))}%`,
+                    transition: "width 200ms linear",
+                  }}
+                />
+              </div>
+            ) : null}
+            {detail ? (
+              <p className="mr-2 mt-1 truncate text-[11px] tabular-nums text-faint" title={detail}>
+                {detail}
+              </p>
+            ) : null}
+            {job.error && job.status === "error" ? (
+              <p className="mr-2 mt-1 line-clamp-2 text-[11px] text-danger">{job.error}</p>
+            ) : null}
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
