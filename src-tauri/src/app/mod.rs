@@ -1,0 +1,58 @@
+//! Raíz de composición: plugins, estado compartido, arranque y registro de comandos.
+
+mod state;
+
+pub use state::AppState;
+
+use crate::{convert, downloads, ocr, probe};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_shell::init())
+        .manage(AppState::new())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                downloads::initialize(handle.clone()).await;
+                downloads::media::initialize(handle).await;
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            probe::commands::probe_paths,
+            convert::commands::start_jobs,
+            convert::commands::cancel_job,
+            downloads::commands::downloads_snapshot,
+            downloads::commands::downloads_set_dir,
+            downloads::torrent::commands::torrent_locate_files,
+            downloads::commands::downloads_add,
+            downloads::torrent::commands::torrent_add,
+            downloads::torrent::commands::torrent_prepare,
+            downloads::torrent::commands::torrent_prepare_status,
+            downloads::torrent::commands::torrent_prepare_cancel,
+            downloads::torrent::commands::torrent_commit,
+            downloads::torrent::commands::torrent_pause,
+            downloads::torrent::commands::torrent_start,
+            downloads::torrent::commands::torrent_forget,
+            downloads::torrent::commands::torrent_delete,
+            downloads::torrent::commands::torrent_set_files,
+            downloads::torrent::commands::torrent_extract_tracks,
+            downloads::commands::download_file_tracks,
+            downloads::commands::downloads_ocr_decline,
+            ocr::packs::commands::ocr_packs_status,
+            ocr::packs::commands::ocr_packs_install,
+            ocr::packs::commands::ocr_packs_for_files,
+            ocr::packs::commands::ocr_packs_precheck,
+            ocr::packs::commands::ocr_packs_cancel,
+            probe::commands::probe_media_streams,
+            downloads::media::commands::media_pause,
+            downloads::media::commands::media_start,
+            downloads::media::commands::media_forget,
+            downloads::media::commands::media_delete,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
