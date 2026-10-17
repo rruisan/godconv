@@ -170,7 +170,12 @@ export function DownloadsView({ active }: Props) {
   const pickerOpen = useRef(false);
   const columns = useDownloadColumns();
 
+  /** Una consulta a la vez: si el equipo va lento, las de cada segundo no se amontonan. */
+  const refreshing = useRef(false);
+
   const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     try {
       const next = await invoke<DownloadsSnapshot>("downloads_snapshot");
       setSnapshot(next);
@@ -180,6 +185,8 @@ export function DownloadsView({ active }: Props) {
       }
     } catch (err) {
       setError(String(err));
+    } finally {
+      refreshing.current = false;
     }
   }, []);
 
