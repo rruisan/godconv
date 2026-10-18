@@ -11,7 +11,7 @@ src/
 ├── app/                 Raíz de composición: plugins, `AppState`, arranque y registro de comandos.
 │
 ├── shared/              Utilidades puras, sin Tauri ni procesos (rutas seguras, nombres…).
-├── infra/               Binarios externos: localizar sidecars, ejecutar ffmpeg/ffprobe/yt-dlp.
+├── infra/               Binarios externos (sidecars, ffmpeg/ffprobe/yt-dlp) y disco físico de una ruta.
 ├── formats/             Formatos de salida: argumentos de audio y lectura/escritura de subtítulos.
 ├── probe/               ffprobe: tipo de archivo, duración y pistas.
 ├── ocr/                 OCR de subtítulos PGS con Windows y sus paquetes de idioma (`ocr/packs`).
