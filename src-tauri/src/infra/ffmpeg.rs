@@ -8,7 +8,8 @@ use crate::infra::sidecar::{missing_tool_message, sidecar_or_path};
 use tauri::AppHandle;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 
-/// Ejecuta ffmpeg informando de los ms de salida ya escritos; se puede cancelar.
+/// Ejecuta ffmpeg en segundo plano (prioridad baja) informando de los ms de salida ya
+/// escritos; se puede cancelar.
 pub async fn run_ffmpeg_watch(
     app: &AppHandle,
     args: Vec<String>,
@@ -34,6 +35,7 @@ pub async fn run_ffmpeg_watch(
         .args(full)
         .spawn()
         .map_err(|e| missing_tool_message("ffmpeg", &e.to_string()))?;
+    lower_priority(child.pid());
     let mut child = Some(child);
     let mut stderr = String::new();
 
@@ -80,6 +82,21 @@ pub async fn run_ffmpeg_watch(
         }
     }
     Err(useful_ffmpeg_error(&stderr))
+}
+
+/// Por debajo de lo normal: usa la CPU que sobre sin quitársela a lo que el usuario
+/// tiene delante. Si no se puede cambiar, sigue con la prioridad normal.
+fn lower_priority(pid: u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, PROCESS_SET_INFORMATION,
+    };
+    unsafe {
+        if let Ok(handle) = OpenProcess(PROCESS_SET_INFORMATION, false, pid) {
+            let _ = SetPriorityClass(handle, BELOW_NORMAL_PRIORITY_CLASS);
+            let _ = CloseHandle(handle);
+        }
+    }
 }
 
 pub(crate) fn useful_ffmpeg_error(stderr: &str) -> String {

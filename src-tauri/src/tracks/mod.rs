@@ -12,6 +12,7 @@ mod plan;
 mod runner;
 #[cfg(test)]
 mod tests;
+mod throttle;
 
 pub use control::ExtractControl;
 pub use files::torrent_file_path;

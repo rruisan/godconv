@@ -38,7 +38,7 @@ sevenz-rust2 = { version = "0.22.2", features = ["deflate", "brotli", "lz4", "zs
 unrar = "0.5.8"
 librqbit = "9.0.1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-windows = { version = "0.62.2", features = ["Graphics_Imaging", "Media_Ocr", "Win32_System_WinRT", "Foundation", "Foundation_Collections", "Globalization"] }
+windows = { version = "0.62.2", features = ["Graphics_Imaging", "Media_Ocr", "Win32_System_WinRT", "Foundation", "Foundation_Collections", "Globalization", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

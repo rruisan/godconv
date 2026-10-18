@@ -105,7 +105,8 @@ pub(crate) async fn kick_pending_extracts(app: &AppHandle, items: &[DownloadItem
     }
 }
 
-/// Dos extracciones a la vez como máximo: cada una lee vídeos de gigas y el OCR usa todos los núcleos.
+/// Dos extracciones a la vez como máximo: el OCR usa todos los núcleos. Dentro de cada una,
+/// las lecturas del vídeo se turnan por disco y CPU (ver `tracks::throttle`).
 static EXTRACT_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 async fn run_extract_job(
