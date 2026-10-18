@@ -2,6 +2,7 @@
 
 pub mod commands;
 
+mod ai_subs;
 mod hub;
 mod jobs;
 mod persist;

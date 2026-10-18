@@ -24,6 +24,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2.7.3"
 tauri-plugin-shell = "2.3.6"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "ansi", "time"] }
 encoding_rs = "0.8.40"
 chardetng = "1.0.0"
 uuid = { version = "1.26.0", features = ["v4", "serde"] }
@@ -37,6 +40,8 @@ lzma-rs = "0.3.0"
 sevenz-rust2 = { version = "0.22.2", features = ["deflate", "brotli", "lz4", "zstd"] }
 unrar = "0.5.8"
 librqbit = "9.0.1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+futures-util = "0.3"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 windows = { version = "0.62.2", features = ["Graphics_Imaging", "Media_Ocr", "Win32_System_WinRT", "Foundation", "Foundation_Collections", "Globalization", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading"] }
 

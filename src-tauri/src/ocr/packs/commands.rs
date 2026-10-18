@@ -41,6 +41,7 @@ pub fn ocr_packs_status() -> OcrInstallStatus {
 
 #[tauri::command]
 pub async fn ocr_packs_install(app: AppHandle, capabilities: Vec<String>) -> Result<(), String> {
+    tracing::info!(?capabilities, "instalación de paquetes OCR");
     let mut caps: Vec<&'static (&str, &str, &str)> = Vec::new();
     for cap in &capabilities {
         let pack = PACKS

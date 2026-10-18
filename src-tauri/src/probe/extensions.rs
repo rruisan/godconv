@@ -29,3 +29,7 @@ pub fn ext_of(path: &Path) -> String {
 pub fn is_video_path(path: &Path) -> bool {
     VIDEO_EXT.contains(&ext_of(path).as_str())
 }
+
+pub fn is_audio_path(path: &Path) -> bool {
+    AUDIO_EXT.contains(&ext_of(path).as_str())
+}

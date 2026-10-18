@@ -56,6 +56,7 @@ export const DEFAULT_MEDIA_OPTIONS: MediaDownloadOptions = {
   subtitles: "none",
   subLangs: "es.*,en.*",
   autoSubs: true,
+  subSource: "download",
   audioQuality: "0",
   playlist: false,
   embedThumbnail: false,
@@ -286,13 +287,10 @@ export function subLangsLabel(raw: string | null | undefined) {
 }
 
 export function mediaSubtitlesLabel(opts: MediaDownloadOptions | null | undefined) {
-  if (!opts || opts.kind === "audio" || opts.subtitles === "none") return null;
+  if (!opts || opts.subtitles === "none") return null;
+  const mode = opts.kind === "audio" && opts.subtitles === "embed" ? "srt" : opts.subtitles;
   const where =
-    opts.subtitles === "embed"
-      ? "incrustados"
-      : opts.subtitles === "original"
-        ? "archivo"
-        : opts.subtitles.toUpperCase();
+    mode === "embed" ? "incrustados" : mode === "original" ? "archivo" : mode.toUpperCase();
   return `Subs ${where} (${subLangsLabel(opts.subLangs)})`;
 }
 
@@ -323,6 +321,7 @@ export function normalizeMediaOptions(raw: Partial<MediaDownloadOptions>): Media
     subtitles: asMediaSubtitles(String(raw.subtitles ?? "")),
     subLangs: typeof raw.subLangs === "string" && raw.subLangs.trim() ? raw.subLangs : DEFAULT_MEDIA_OPTIONS.subLangs,
     autoSubs: raw.autoSubs == null ? true : Boolean(raw.autoSubs),
+    subSource: raw.subSource === "fallback" || raw.subSource === "local" ? raw.subSource : "download",
     audioQuality: asMediaAudioQuality(raw.audioQuality),
     playlist: Boolean(raw.playlist),
     embedThumbnail: Boolean(raw.embedThumbnail),

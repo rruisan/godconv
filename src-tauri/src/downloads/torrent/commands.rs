@@ -228,6 +228,7 @@ pub async fn torrent_add(
     state: State<'_, AppState>,
     req: DownloadAddRequest,
 ) -> Result<DownloadItem, String> {
+    tracing::info!(source = %req.source, "añadiendo torrent");
     if media::is_media_url(&req.source) && !looks_like_torrent_source(&req.source) {
         return Err("Esa URL es de vídeo. Usa la pestaña Web y vídeo.".into());
     }
@@ -243,6 +244,7 @@ pub async fn torrent_add(
 
 #[tauri::command]
 pub async fn torrent_pause(state: State<'_, AppState>, id: u32) -> Result<(), String> {
+    tracing::info!(id, "torrent en pausa");
     let api = require_api(&state).await?;
     api.api_torrent_action_pause(torrent_id(id))
         .await
@@ -252,6 +254,7 @@ pub async fn torrent_pause(state: State<'_, AppState>, id: u32) -> Result<(), St
 
 #[tauri::command]
 pub async fn torrent_start(state: State<'_, AppState>, id: u32) -> Result<(), String> {
+    tracing::info!(id, "torrent reanudado");
     let api = require_api(&state).await?;
     // Reanudar un torrent al que le faltan archivos es pedir que se vuelvan a bajar.
     if let Some(hash) = info_hash_of(&api, id) {
@@ -274,6 +277,7 @@ pub async fn torrent_start(state: State<'_, AppState>, id: u32) -> Result<(), St
 
 #[tauri::command]
 pub async fn torrent_forget(state: State<'_, AppState>, id: u32) -> Result<(), String> {
+    tracing::info!(id, "torrent quitado de la lista");
     let api = require_api(&state).await?;
     let hash = info_hash_of(&api, id);
     stop_extract(&state, hash.as_deref()).await;
@@ -293,6 +297,7 @@ pub async fn torrent_forget(state: State<'_, AppState>, id: u32) -> Result<(), S
 
 #[tauri::command]
 pub async fn torrent_delete(state: State<'_, AppState>, id: u32) -> Result<(), String> {
+    tracing::info!(id, "torrent borrado del disco");
     let api = require_api(&state).await?;
     let hash = info_hash_of(&api, id);
     let output_dir = reload_torrent_item(&api, id)

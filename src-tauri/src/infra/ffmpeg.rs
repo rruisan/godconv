@@ -30,6 +30,7 @@ pub async fn run_ffmpeg_watch(
     .collect();
     full.extend(args);
 
+    crate::infra::log::process_start("ffmpeg", &full);
     let cmd = sidecar_or_path(app, "ffmpeg")?;
     let (mut rx, child) = cmd
         .args(full)
@@ -44,6 +45,7 @@ pub async fn run_ffmpeg_watch(
             if let Some(child) = child.take() {
                 let _ = child.kill();
             }
+            crate::infra::log::process_end("ffmpeg", None);
             return Err("Cancelado".into());
         }
         let event = match tokio::time::timeout(Duration::from_millis(250), rx.recv()).await {
@@ -54,13 +56,18 @@ pub async fn run_ffmpeg_watch(
         match event {
             CommandEvent::Stdout(bytes) => {
                 for line in String::from_utf8_lossy(&bytes).lines() {
+                    crate::infra::log::process_line("ffmpeg", line);
                     if let Some(us) = parse_out_time_us(line).filter(|us| *us > 0) {
                         on_out_ms(us / 1000);
                     }
                 }
             }
             CommandEvent::Stderr(bytes) => {
-                stderr.push_str(&String::from_utf8_lossy(&bytes));
+                let chunk = String::from_utf8_lossy(&bytes);
+                for line in chunk.lines() {
+                    crate::infra::log::process_line("ffmpeg", line);
+                }
+                stderr.push_str(&chunk);
                 stderr.push('\n');
                 if stderr.len() > 64 * 1024 {
                     let cut = stderr.len() - 32 * 1024;
@@ -71,16 +78,22 @@ pub async fn run_ffmpeg_watch(
                 }
             }
             CommandEvent::Terminated(payload) => {
-                return if payload.code == Some(0) {
+                let code = payload.code.unwrap_or(1);
+                crate::infra::log::process_end("ffmpeg", Some(code));
+                return if code == 0 {
                     Ok(())
                 } else {
                     Err(useful_ffmpeg_error(&stderr))
                 };
             }
-            CommandEvent::Error(err) => return Err(err),
+            CommandEvent::Error(err) => {
+                crate::infra::log::process_end("ffmpeg", None);
+                return Err(err);
+            }
             _ => {}
         }
     }
+    crate::infra::log::process_end("ffmpeg", Some(1));
     Err(useful_ffmpeg_error(&stderr))
 }
 

@@ -18,6 +18,13 @@ pub async fn start_jobs(
     req: StartJobsRequest,
 ) -> Result<Vec<JobStarted>, String> {
     validate_request(&req)?;
+    tracing::info!(
+        mode = %req.mode,
+        format = %req.output_format,
+        files = req.files.len(),
+        dir = %req.output_dir,
+        "conversión iniciada"
+    );
     let mut started = Vec::new();
     for file in &req.files {
         let id = Uuid::new_v4().to_string();
@@ -79,6 +86,7 @@ pub fn cancel_job(state: State<'_, AppState>, id: String) -> Result<(), String> 
         .lock()
         .map_err(|_| "Estado interno bloqueado")?;
     if let Some(ctrl) = map.get(&id) {
+        tracing::info!(%id, "conversión cancelada");
         ctrl.cancelled.store(true, Ordering::SeqCst);
         ffmpeg::kill_child(&ctrl.child);
     }

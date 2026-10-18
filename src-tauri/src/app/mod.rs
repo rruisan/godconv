@@ -14,6 +14,12 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .manage(AppState::new())
         .setup(|app| {
+            let log_dir = crate::infra::log::init(app.handle());
+            tracing::info!(
+                dir = %log_dir.display(),
+                version = env!("CARGO_PKG_VERSION"),
+                "GodConv arrancado"
+            );
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 downloads::initialize(handle.clone()).await;
@@ -52,6 +58,7 @@ pub fn run() {
             downloads::media::commands::media_start,
             downloads::media::commands::media_forget,
             downloads::media::commands::media_delete,
+            crate::infra::log::client_log,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

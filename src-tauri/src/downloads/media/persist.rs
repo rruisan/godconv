@@ -57,7 +57,10 @@ pub async fn initialize(app: AppHandle) {
     hub.next_id = persist.next_id.max(1);
     for job in persist.jobs {
         let mut status = job.status;
-        if status == "downloading" || status == "queued" || status == "checking" {
+        if matches!(
+            status.as_str(),
+            "downloading" | "queued" | "checking" | "transcribing"
+        ) {
             status = "paused".into();
         }
         let id = job.id;
@@ -81,8 +84,10 @@ pub async fn initialize(app: AppHandle) {
                     output_dir: job.output_dir,
                     files: job.files,
                     options: job.options,
+                    stage: None,
                     playlist_index: 0,
                     playlist_count: 0,
+                    item: Default::default(),
                 }),
             }),
         );

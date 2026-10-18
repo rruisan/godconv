@@ -9,8 +9,8 @@ use crate::downloads::media::hub::{MediaHandle, MediaJobState};
 use crate::downloads::media::jobs::kill_job;
 use crate::downloads::media::recovery::{looks_like_file_lock_error, recover_locked_output};
 use crate::downloads::media::ytdlp::args::{
-    ytdlp_extra_args, ytdlp_output_template, ytdlp_selection_args, ytdlp_subtitle_args,
-    ytdlp_thumbnail_args,
+    ytdlp_extra_args, ytdlp_output_template, ytdlp_selection_args, ytdlp_subs_only_args,
+    ytdlp_subtitle_args, ytdlp_thumbnail_args,
 };
 use crate::downloads::media::ytdlp::progress::{
     parse_download_progress, parse_playlist_item, ProgressLine,
@@ -21,6 +21,7 @@ use crate::shared::paths;
 
 const TITLE_PREFIX: &str = "GODCONV:TITLE:";
 const FILE_PREFIX: &str = "GODCONV:FILE:";
+const ITEM_PREFIX: &str = "GODCONV:ITEM:";
 
 fn cache_dir(app: &AppHandle) -> PathBuf {
     app.path()
@@ -29,13 +30,40 @@ fn cache_dir(app: &AppHandle) -> PathBuf {
         .join("yt-dlp")
 }
 
+/// Registro de vídeos completados de una descarga (uno por descarga y enlace).
+pub(crate) fn archive_path(app: &AppHandle, id: u32, url: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut hasher);
+    cache_dir(app)
+        .join("archives")
+        .join(format!("{id}-{:08x}.txt", hasher.finish() as u32))
+}
+
 pub(crate) async fn download_with_ytdlp(
     app: &AppHandle,
     handle: &MediaHandle,
+) -> Result<Option<String>, String> {
+    run_ytdlp(app, handle, false).await
+}
+
+/// Pasada extra que solo baja subtítulos (sin tocar los vídeos ya descargados).
+pub(crate) async fn download_subtitles_only(
+    app: &AppHandle,
+    handle: &MediaHandle,
 ) -> Result<(), String> {
-    let (url, output_dir, options) = {
+    run_ytdlp(app, handle, true).await.map(|_| ())
+}
+
+async fn run_ytdlp(
+    app: &AppHandle,
+    handle: &MediaHandle,
+    subs_only: bool,
+) -> Result<Option<String>, String> {
+    let (id, url, output_dir, options) = {
         let snap = handle.state.lock().await;
         (
+            snap.id,
             snap.url.clone(),
             snap.output_dir.clone(),
             snap.options.clone(),
@@ -44,6 +72,21 @@ pub(crate) async fn download_with_ytdlp(
 
     let cache = cache_dir(app);
     let _ = std::fs::create_dir_all(&cache);
+    if !subs_only {
+        // yt-dlp no crea la carpeta del registro: si falta, acaba con Errno 2
+        // después de bajar el archivo.
+        let archive = archive_path(app, id, &url);
+        if let Some(parent) = archive.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("No se pudo crear la carpeta de registro: {e}"))?;
+        }
+        // Un registro vacío es válido. Sin el archivo, yt-dlp abre la ruta al terminar
+        // y responde Errno 2 aunque el audio ya se haya bajado.
+        if !archive.exists() {
+            std::fs::File::create(&archive)
+                .map_err(|e| format!("No se pudo crear el registro de la descarga: {e}"))?;
+        }
+    }
 
     let mut args = vec![
         "--ignore-config".into(),
@@ -66,13 +109,26 @@ pub(crate) async fn download_with_ytdlp(
         output_dir.clone(),
         "--output".into(),
         ytdlp_output_template(options.playlist).into(),
-        "--print".into(),
-        format!("before_dl:{TITLE_PREFIX}%(title)s"),
-        "--print".into(),
-        format!("after_move:{FILE_PREFIX}%(filepath)s"),
-        "--embed-metadata".into(),
-        "--progress".into(),
     ];
+    if !subs_only {
+        // Registro de lo ya descargado y procesado por completo: al reanudar una lista, esos
+        // vídeos se saltan en vez de bajarse (y procesarse) otra vez.
+        args.extend([
+            "--download-archive".into(),
+            archive_path(app, id, &url).to_string_lossy().into_owned(),
+        ]);
+        args.extend([
+            "--print".into(),
+            format!("before_dl:{TITLE_PREFIX}%(title)s"),
+            // `--print` silencia los avisos "Downloading item N of M": el índice se pide aquí.
+            "--print".into(),
+            format!("before_dl:{ITEM_PREFIX}%(playlist_index|0)s/%(playlist_count,n_entries|0)s"),
+            "--print".into(),
+            format!("after_move:{FILE_PREFIX}%(filepath)s"),
+            "--embed-metadata".into(),
+            "--progress".into(),
+        ]);
+    }
 
     #[cfg(windows)]
     args.push("--windows-filenames".into());
@@ -89,14 +145,46 @@ pub(crate) async fn download_with_ytdlp(
         args.push("--ffmpeg-location".into());
         args.push(ffmpeg_bin.to_string_lossy().into_owned());
     }
-    args.extend(ytdlp_selection_args(&options, has_ffmpeg));
-    args.extend(ytdlp_subtitle_args(&options, has_ffmpeg));
-    args.extend(ytdlp_thumbnail_args(&options, has_ffmpeg));
-    args.extend(ytdlp_extra_args(&options, has_ffmpeg));
+    let mut sponsor_note = None;
+    let sponsorblock = if subs_only || !options.sponsorblock {
+        false
+    } else {
+        {
+            let mut snap = handle.state.lock().await;
+            snap.stage = Some("Consultando SponsorBlock".into());
+        }
+        let up = sponsorblock_answers().await;
+        if !up {
+            tracing::warn!("SponsorBlock no responde; la descarga sigue sin quitar patrocinios");
+            sponsor_note = Some(
+                "No se quitaron los patrocinios: SponsorBlock no respondió.".to_string(),
+            );
+        }
+        up
+    };
+    {
+        let mut snap = handle.state.lock().await;
+        snap.stage = None;
+        snap.item.streams = if has_ffmpeg && !options.kind.eq_ignore_ascii_case("audio") {
+            2
+        } else {
+            1
+        };
+        snap.item.base_percent = snap.percent;
+    }
+    if subs_only {
+        args.extend(ytdlp_subs_only_args(&options, has_ffmpeg));
+    } else {
+        args.extend(ytdlp_selection_args(&options, has_ffmpeg));
+        args.extend(ytdlp_subtitle_args(&options, has_ffmpeg));
+        args.extend(ytdlp_thumbnail_args(&options, has_ffmpeg));
+        args.extend(ytdlp_extra_args(&options, has_ffmpeg, sponsorblock));
+    }
 
     args.push("--".into());
-    args.push(url);
+    args.push(url.clone());
 
+    crate::infra::log::process_start("yt-dlp", &args);
     let cmd = sidecar::sidecar_or_path(app, "yt-dlp").map_err(|e| missing_ytdlp(&e))?;
     let (mut rx, child) = cmd
         .args(args)
@@ -124,18 +212,24 @@ pub(crate) async fn download_with_ytdlp(
                     stderr_buf.drain(..drain);
                 }
                 for line in chunk.lines() {
+                    crate::infra::log::process_line("yt-dlp", line);
                     apply_ytdlp_line(handle, line.trim(), started).await;
                 }
             }
             CommandEvent::Terminated(payload) => {
                 kill_job(handle);
+                let code = payload.code.unwrap_or(1);
                 if handle.cancelled.load(Ordering::SeqCst) {
+                    crate::infra::log::process_end("yt-dlp", None);
                     return Err("Cancelado".into());
                 }
-                return finalize_ytdlp_result(handle, payload.code.unwrap_or(1), &stderr_buf).await;
+                crate::infra::log::process_end("yt-dlp", Some(code));
+                return finish_ytdlp(handle, code, &stderr_buf, sponsor_note.clone()).await;
             }
             CommandEvent::Error(err) => {
                 kill_job(handle);
+                crate::infra::log::process_end("yt-dlp", None);
+                tracing::error!(target: "process", tool = "yt-dlp", error = %err, "proceso no pudo leer la salida");
                 return Err(err);
             }
             _ => {}
@@ -144,9 +238,57 @@ pub(crate) async fn download_with_ytdlp(
 
     kill_job(handle);
     if handle.cancelled.load(Ordering::SeqCst) {
+        crate::infra::log::process_end("yt-dlp", None);
         return Err("Cancelado".into());
     }
-    finalize_ytdlp_result(handle, 1, &stderr_buf).await
+    crate::infra::log::process_end("yt-dlp", Some(1));
+    finish_ytdlp(handle, 1, &stderr_buf, sponsor_note).await
+}
+
+async fn finish_ytdlp(
+    handle: &MediaHandle,
+    code: i32,
+    stderr: &str,
+    sponsor_note: Option<String>,
+) -> Result<Option<String>, String> {
+    match finalize_ytdlp_result(handle, code, stderr).await {
+        Ok(()) => Ok(sponsor_note),
+        Err(err) if sponsorblock_blocked(&err) && has_output(handle).await => Ok(Some(
+            sponsor_note.unwrap_or_else(|| {
+                "No se quitaron los patrocinios: SponsorBlock no respondió.".into()
+            }),
+        )),
+        Err(err) => Err(err),
+    }
+}
+
+async fn has_output(handle: &MediaHandle) -> bool {
+    !handle.state.lock().await.files.is_empty()
+}
+
+fn sponsorblock_blocked(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("sponsorblock")
+        && (lower.contains("unable to communicate")
+            || lower.contains("timed out")
+            || lower.contains("timeout"))
+}
+
+/// Una consulta corta. Si no hay respuesta, no se pide a yt-dlp: sus tres reintentos
+/// de 20 s dejan la descarga en «Comprobando» y al final la marcan como error.
+async fn sponsorblock_answers() -> bool {
+    let Ok(client) = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(4))
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+    else {
+        return false;
+    };
+    let url = "https://sponsor.ajay.app/api/skipSegments?videoID=dQw4w9WgXcQ&categories=%5B%22sponsor%22%5D";
+    match client.get(url).send().await {
+        Ok(response) => response.status().as_u16() < 500,
+        Err(_) => false,
+    }
 }
 
 async fn finalize_ytdlp_result(
@@ -167,12 +309,26 @@ async fn apply_ytdlp_line(handle: &MediaHandle, line: &str, started: Instant) {
     if line.is_empty() {
         return;
     }
+    if line.to_ascii_lowercase().contains("sponsorblock") {
+        let mut snap = handle.state.lock().await;
+        snap.stage = Some("Consultando SponsorBlock".into());
+    }
 
     if let Some(title) = line.strip_prefix(TITLE_PREFIX) {
         let title = title.trim();
         if !title.is_empty() {
             let mut snap = handle.state.lock().await;
             snap.name = title.to_string();
+        }
+        return;
+    }
+    if let Some(item) = line.strip_prefix(ITEM_PREFIX) {
+        if let Some((index, count)) = parse_item_marker(item) {
+            let mut snap = handle.state.lock().await;
+            snap.playlist_index = index;
+            snap.playlist_count = count;
+            snap.item.stream = 0;
+            snap.item.last_percent = 0.0;
         }
         return;
     }
@@ -219,14 +375,33 @@ async fn apply_ytdlp_line(handle: &MediaHandle, line: &str, started: Instant) {
     }
 }
 
+/// `3/20` (índice/total) de la plantilla `ITEM_PREFIX`; sin lista llega `0/0` o `NA`.
+fn parse_item_marker(raw: &str) -> Option<(u32, u32)> {
+    let (index, count) = raw.trim().split_once('/')?;
+    Some((
+        index.trim().parse().ok()?,
+        count.trim().parse().unwrap_or(0),
+    ))
+}
+
 fn apply_progress(snap: &mut MediaJobState, progress: ProgressLine, started: Instant) {
     let file_percent = progress.percent.clamp(0.0, 100.0);
-    if snap.playlist_count > 1 && snap.playlist_index > 0 {
-        let done = (snap.playlist_index.saturating_sub(1) as f32) + (file_percent / 100.0);
-        snap.percent = ((done / snap.playlist_count as f32) * 100.0).clamp(0.0, 99.5);
-    } else {
-        snap.percent = file_percent.min(99.5);
+    // Una pista nueva (p. ej. el audio tras el vídeo) vuelve a empezar en 0.
+    if file_percent + 30.0 < snap.item.last_percent {
+        snap.item.stream += 1;
     }
+    snap.item.last_percent = file_percent;
+    let streams = snap.item.streams.max(1);
+    let stream = snap.item.stream.min(streams - 1);
+    let item_fraction = (stream as f32 + file_percent / 100.0) / streams as f32;
+    let new_percent = if snap.playlist_count > 1 && snap.playlist_index > 0 {
+        let done = (snap.playlist_index.saturating_sub(1) as f32) + item_fraction;
+        ((done / snap.playlist_count as f32) * 100.0).clamp(0.0, 99.5)
+    } else {
+        (item_fraction * 100.0).min(99.5)
+    };
+    // Nunca retrocede dentro de la misma descarga.
+    snap.percent = snap.percent.max(new_percent);
     if let Some(total) = progress.total_bytes {
         snap.total_bytes = if snap.playlist_count > 1 {
             total.saturating_mul(snap.playlist_count as u64)
@@ -246,18 +421,15 @@ fn apply_progress(snap: &mut MediaJobState, progress: ProgressLine, started: Ins
             .saturating_div(100);
     }
     snap.down_speed = progress.speed.unwrap_or(0);
-    snap.eta_secs = progress.eta_secs.or_else(|| {
-        if snap.percent > 1.0 {
-            let elapsed = started.elapsed().as_secs();
-            if elapsed > 0 {
-                Some((elapsed as f32 * (100.0 - snap.percent) / snap.percent).max(0.0) as u64)
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    });
+    // Tiempo restante de TODA la descarga (lista completa): el de yt-dlp es solo el del
+    // archivo en curso y se queda como respaldo hasta que hay avance suficiente.
+    let gained = snap.percent - snap.item.base_percent;
+    let elapsed = started.elapsed().as_secs_f32();
+    snap.eta_secs = if gained > 0.5 && elapsed >= 2.0 {
+        Some((elapsed * (100.0 - snap.percent) / gained).max(0.0) as u64)
+    } else {
+        progress.eta_secs
+    };
     if let Some(last) = snap.files.last_mut() {
         if let Some(total) = progress.total_bytes {
             last.length = total;
@@ -320,6 +492,7 @@ fn useful_ytdlp_error(stderr: &str) -> String {
         .lines()
         .map(str::trim)
         .rev()
+        .filter(|line| !line.to_ascii_lowercase().starts_with("warning:"))
         .find(|line| {
             let lower = line.to_ascii_lowercase();
             lower.starts_with("error:")
@@ -350,4 +523,75 @@ fn useful_ytdlp_error(stderr: &str) -> String {
         .last()
         .unwrap_or("yt-dlp falló sin un mensaje claro")
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_progress, parse_item_marker};
+    use crate::downloads::media::hub::{ItemProgress, MediaJobState};
+    use crate::downloads::media::ytdlp::progress::ProgressLine;
+    use crate::downloads::model::MediaDownloadOptions;
+    use std::time::Instant;
+
+    fn state(index: u32, count: u32) -> MediaJobState {
+        MediaJobState {
+            id: 1,
+            url: String::new(),
+            name: String::new(),
+            status: "downloading".into(),
+            percent: 0.0,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            down_speed: 0,
+            eta_secs: None,
+            error: None,
+            output_dir: String::new(),
+            files: Vec::new(),
+            options: MediaDownloadOptions::default(),
+            stage: None,
+            playlist_index: index,
+            playlist_count: count,
+            item: ItemProgress {
+                streams: 2,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn line(percent: f32) -> ProgressLine {
+        ProgressLine {
+            percent,
+            total_bytes: None,
+            speed: None,
+            eta_secs: None,
+        }
+    }
+
+    #[test]
+    fn item_marker() {
+        assert_eq!(parse_item_marker("3/20"), Some((3, 20)));
+        assert_eq!(parse_item_marker("03/20"), Some((3, 20)));
+        assert_eq!(parse_item_marker("0/0"), Some((0, 0)));
+        assert_eq!(parse_item_marker("NA"), None);
+    }
+
+    #[test]
+    fn playlist_progress_covers_the_whole_list_and_never_goes_back() {
+        let started = Instant::now();
+        let mut snap = state(2, 4);
+        apply_progress(&mut snap, line(100.0), started); // pista de vídeo del 2.º
+        assert!((snap.percent - 37.5).abs() < 0.01, "{}", snap.percent);
+        apply_progress(&mut snap, line(0.0), started); // empieza el audio
+        assert!((snap.percent - 37.5).abs() < 0.01, "{}", snap.percent);
+        apply_progress(&mut snap, line(100.0), started);
+        assert!((snap.percent - 50.0).abs() < 0.01, "{}", snap.percent);
+    }
+
+    #[test]
+    fn sponsorblock_timeout_is_not_a_download_failure() {
+        assert!(super::sponsorblock_blocked(
+            "Preprocessing: Unable to communicate with SponsorBlock API: Connection to sponsor.ajay.app timed out."
+        ));
+        assert!(!super::sponsorblock_blocked("Video unavailable"));
+    }
 }

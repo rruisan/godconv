@@ -5,6 +5,7 @@ export const STATUS_LABEL: Record<string, string> = {
   checking: "Comprobando",
   queued: "En cola",
   downloading: "Descargando",
+  transcribing: "Transcribiendo",
   seeding: "Compartiendo",
   paused: "Pausado",
   done: "Completado",
@@ -49,11 +50,17 @@ export function matchesStatus(item: DownloadItem, filter: StatusFilter) {
         item.downSpeed > 0 ||
         item.upSpeed > 0 ||
         item.status === "downloading" ||
+        item.status === "transcribing" ||
         item.status === "checking" ||
         extractionPending(item)
       );
     case "downloading":
-      return item.status === "downloading" || item.status === "queued" || item.status === "checking";
+      return (
+        item.status === "downloading" ||
+        item.status === "transcribing" ||
+        item.status === "queued" ||
+        item.status === "checking"
+      );
     case "seeding":
       return item.status === "seeding" && !extractionPending(item);
     case "done":
@@ -72,7 +79,7 @@ export function isFinished(item: DownloadItem) {
 
 export function statusTone(status: string) {
   if (status === "error" || status === "missing") return "text-danger";
-  if (status === "extracting" || status === "extractQueued") return "text-accent-ink";
+  if (status === "extracting" || status === "extractQueued" || status === "transcribing") return "text-accent-ink";
   if (status === "done" || status === "seeding") return "text-ok";
   if (status === "paused" || status === "checking" || status === "queued") return "text-mute";
   return "text-ink";
@@ -80,7 +87,7 @@ export function statusTone(status: string) {
 
 export function statusDot(status: string) {
   if (status === "error" || status === "missing") return "bg-danger";
-  if (status === "extracting" || status === "extractQueued") return "bg-accent";
+  if (status === "extracting" || status === "extractQueued" || status === "transcribing") return "bg-accent";
   if (status === "done" || status === "seeding") return "bg-ok";
   if (status === "paused" || status === "checking" || status === "queued") return "bg-faint";
   return "bg-accent";
@@ -124,6 +131,7 @@ export function canPause(item: DownloadItem) {
     item.status === "downloading" ||
     item.status === "seeding" ||
     item.status === "queued" ||
+    item.status === "transcribing" ||
     item.status === "checking"
   );
 }

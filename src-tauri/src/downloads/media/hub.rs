@@ -19,6 +19,16 @@ pub struct MediaHandle {
     pub state: tokio::sync::Mutex<MediaJobState>,
 }
 
+/// Avance dentro del vídeo en curso: cada pista (vídeo, audio) recorre 0-100 por separado.
+#[derive(Default)]
+pub(super) struct ItemProgress {
+    pub(super) stream: u32,
+    pub(super) streams: u32,
+    pub(super) last_percent: f32,
+    /// Porcentaje global al lanzar yt-dlp (al reanudar no es 0): base del cálculo del tiempo restante.
+    pub(super) base_percent: f32,
+}
+
 pub struct MediaJobState {
     pub id: u32,
     pub url: String,
@@ -33,8 +43,11 @@ pub struct MediaJobState {
     pub output_dir: String,
     pub files: Vec<DownloadFile>,
     pub options: MediaDownloadOptions,
+    /// Qué está haciendo ahora el paso de subtítulos por IA (se muestra en la tabla).
+    pub(super) stage: Option<String>,
     pub(super) playlist_index: u32,
     pub(super) playlist_count: u32,
+    pub(super) item: ItemProgress,
 }
 
 impl MediaHub {
@@ -81,7 +94,7 @@ impl MediaJobState {
             extract_status: None,
             extract_error: None,
             extracted_files: Vec::new(),
-            extract_stage: None,
+            extract_stage: self.stage.clone(),
             extract_video: None,
             extract_videos: None,
             extract_step_percent: None,

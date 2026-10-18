@@ -32,6 +32,7 @@ pub async fn run_ffmpeg_progress(
     args.insert(3, "-progress".into());
     args.insert(4, progress_path.to_string_lossy().into_owned());
 
+    crate::infra::log::process_start("ffmpeg", &args);
     let cmd = sidecar_or_path(app, "ffmpeg")?;
     let (mut rx, child) = cmd
         .args(args)
@@ -74,11 +75,15 @@ pub async fn run_ffmpeg_progress(
             kill_child(&child_slot);
             let _ = poller.join();
             let _ = fs::remove_file(&progress_path);
+            crate::infra::log::process_end("ffmpeg", None);
             return Err("Cancelado".into());
         }
         match event {
             CommandEvent::Stderr(bytes) => {
                 let chunk = String::from_utf8_lossy(&bytes);
+                for line in chunk.lines() {
+                    crate::infra::log::process_line("ffmpeg", line);
+                }
                 stderr_buf.push_str(&chunk);
                 if duration_ms.is_none() {
                     if let Some(ms) = parse_duration_ms(&stderr_buf) {
@@ -103,6 +108,7 @@ pub async fn run_ffmpeg_progress(
                 }
                 let _ = fs::remove_file(&progress_path);
                 let code = payload.code.unwrap_or(1);
+                crate::infra::log::process_end("ffmpeg", Some(code));
                 if cancelled.load(Ordering::SeqCst) {
                     return Err("Cancelado".into());
                 }

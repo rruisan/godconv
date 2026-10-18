@@ -109,7 +109,7 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
   return (
     <div className="flex flex-col gap-3">
       {item.error ? (
-        <Callout tone="error">{item.error}</Callout>
+        <Callout tone={item.status === "done" || item.status === "seeding" ? "info" : "error"}>{item.error}</Callout>
       ) : null}
       <div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
         <Stat label="Estado" tone={statusTone(displayStatus(item))}>
@@ -130,7 +130,7 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
           <Stat label="Origen">{itemKindLabel(item)}</Stat>
         )}
         <Stat label="Tiempo restante">
-          {item.status === "downloading" && item.etaSecs != null ? formatEta(item.etaSecs) : "—"}
+          {(item.status === "downloading" || item.status === "transcribing") && item.etaSecs != null ? formatEta(item.etaSecs) : "—"}
         </Stat>
         {isTorrent ? (
           <Stat label="Pares">

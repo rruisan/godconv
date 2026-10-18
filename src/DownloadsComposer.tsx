@@ -314,8 +314,11 @@ function MediaOptionsPanel({
     onMedia({ ...media, subLangs: encodeSubLangs(next.length ? next : ["es"]) });
   };
 
+  const subMode: MediaSubtitles = !isVideo && media.subtitles === "embed" ? "srt" : media.subtitles;
+  const restoreSubs = !isVideo && lastSubMode.current === "embed" ? "srt" : lastSubMode.current;
+
   return (
-    <div className={`grid gap-x-10 gap-y-6 ${isVideo ? "@3xl:grid-cols-3" : "@2xl:grid-cols-2"}`}>
+    <div className="grid gap-x-10 gap-y-6 @3xl:grid-cols-3">
       {isVideo ? (
         <OptionSection title="Vídeo">
           <Field label="Calidad máxima">
@@ -359,54 +362,85 @@ function MediaOptionsPanel({
         </OptionSection>
       )}
 
-      {isVideo ? (
-        <OptionSection
-          title="Subtítulos"
-          enabled={media.subtitles !== "none"}
-          onToggle={(on) => onMedia({ ...media, subtitles: on ? lastSubMode.current : "none" })}
-          off="Actívalo para bajar los subtítulos del vídeo, dentro del archivo o aparte."
-        >
-          <Field label="Guardar como">
-            <Segmented
-              value={media.subtitles}
-              onChange={(subtitles) => onMedia({ ...media, subtitles })}
-              options={[
-                { value: "embed" as const, label: "En el vídeo", title: "Incrustados como pista del vídeo" },
-                ...MEDIA_SUBTITLE_FILE_OPTIONS.map((item) => ({
-                  value: item.value,
-                  label: item.label,
-                  title: item.value === "original" ? "Archivo aparte en el formato que dé la web" : `Archivo .${item.value} aparte`,
-                })),
-              ]}
-            />
-          </Field>
-          <Field label={`Idiomas · ${subLangsLabel(media.subLangs)}`}>
-            <div className="flex flex-wrap gap-1">
+      <OptionSection
+        title="Subtítulos"
+        enabled={media.subtitles !== "none"}
+        onToggle={(on) => onMedia({ ...media, subtitles: on ? restoreSubs : "none" })}
+        off={
+          isVideo
+            ? "Actívalo para bajar los subtítulos del vídeo, dentro del archivo o aparte."
+            : "Actívalo para bajar los subtítulos junto al audio."
+        }
+      >
+        <Field label="Guardar como">
+          <Segmented
+            value={subMode}
+            onChange={(subtitles) => onMedia({ ...media, subtitles })}
+            options={[
+              ...(isVideo
+                ? [{ value: "embed" as const, label: "En el vídeo", title: "Incrustados como pista del vídeo" }]
+                : []),
+              ...MEDIA_SUBTITLE_FILE_OPTIONS.map((item) => ({
+                value: item.value,
+                label: item.label,
+                title:
+                  item.value === "original"
+                    ? "Archivo aparte en el formato que dé la web"
+                    : `Archivo .${item.value} aparte`,
+              })),
+            ]}
+          />
+        </Field>
+        <Field label={`Idiomas · ${subLangsLabel(media.subLangs)}`}>
+          <div className="flex flex-wrap gap-1">
+            <LangChip
+              active={langs === "all"}
+              onClick={() => onMedia({ ...media, subLangs: langs === "all" ? "es.*,en.*" : "all" })}
+            >
+              Todos
+            </LangChip>
+            {SUB_LANGUAGES.map((lang) => (
               <LangChip
-                active={langs === "all"}
-                onClick={() => onMedia({ ...media, subLangs: langs === "all" ? "es.*,en.*" : "all" })}
+                key={lang.code}
+                title={lang.label}
+                active={langs !== "all" && langs.includes(lang.code)}
+                onClick={() => toggleLang(lang.code)}
               >
-                Todos
+                {lang.code.toUpperCase()}
               </LangChip>
-              {SUB_LANGUAGES.map((lang) => (
-                <LangChip
-                  key={lang.code}
-                  title={lang.label}
-                  active={langs !== "all" && langs.includes(lang.code)}
-                  onClick={() => toggleLang(lang.code)}
-                >
-                  {lang.code.toUpperCase()}
-                </LangChip>
-              ))}
-            </div>
-          </Field>
+            ))}
+          </div>
+        </Field>
+        {media.subSource !== "local" ? (
           <Switch
             checked={media.autoSubs}
             onChange={(autoSubs) => onMedia({ ...media, autoSubs })}
             label="Incluir generados automáticamente"
           />
-        </OptionSection>
-      ) : null}
+        ) : null}
+        <Field label="Origen">
+          <Segmented
+            value={media.subSource}
+            onChange={(subSource) => onMedia({ ...media, subSource })}
+            options={[
+              {
+                value: "download" as const,
+                label: "Descargar",
+                title: isVideo
+                  ? "Los de la web; si YouTube los rechaza, el vídeo se queda sin ellos"
+                  : "Los de la web; si YouTube los rechaza, el audio se queda sin ellos",
+              },
+              { value: "fallback" as const, label: "Descargar + IA", title: "Los de la web y, si faltan, se generan en este equipo con Whisper" },
+              { value: "local" as const, label: "Solo IA", title: "Se generan en este equipo con Whisper, sin pedirlos a la web" },
+            ]}
+          />
+          {media.subSource !== "download" ? (
+            <span className="mt-1 block text-[11px] leading-snug text-faint">
+              Whisper local · descarga 1,3 GB la primera vez
+            </span>
+          ) : null}
+        </Field>
+      </OptionSection>
 
       <OptionSection title="Extras">
         <Switch

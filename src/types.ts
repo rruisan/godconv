@@ -84,6 +84,7 @@ export type DownloadStatus =
   | "checking"
   | "queued"
   | "downloading"
+  | "transcribing"
   | "seeding"
   | "paused"
   | "done"
@@ -94,6 +95,7 @@ export type MediaType = "video" | "audio";
 export type MediaContainer = "mp4" | "mkv" | "webm" | "original";
 export type MediaAudioFormat = "mp3" | "m4a" | "opus" | "flac" | "wav" | "ogg";
 export type MediaAudioQuality = "0" | "320K" | "192K" | "128K";
+export type MediaSubSource = "download" | "fallback" | "local";
 export type MediaSubtitles = "none" | "embed" | "srt" | "vtt" | "ass" | "original";
 export type TorrentFileFilter = "all" | "video" | "audio";
 export type TorrentAudioExtract = "none" | "original" | (typeof AUDIO_FORMATS)[number];
@@ -107,6 +109,7 @@ export interface MediaDownloadOptions {
   subtitles: MediaSubtitles;
   subLangs: string;
   autoSubs: boolean;
+  subSource: MediaSubSource;
   audioQuality: MediaAudioQuality;
   playlist: boolean;
   embedThumbnail: boolean;

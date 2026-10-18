@@ -103,15 +103,62 @@ fn sanitize_sub_langs(value: &str) -> String {
     parts.join(",")
 }
 
+/// Con `fallback` o `local` los subtítulos no se piden junto al vídeo: así un 429 de YouTube
+/// nunca estropea la descarga del vídeo.
+pub(super) fn wants_subs_with_video(opts: &MediaDownloadOptions) -> bool {
+    opts.sub_source != "fallback" && opts.sub_source != "local"
+}
+
+/// Segunda pasada (`fallback`): solo subtítulos, aparte y tolerando fallos.
+pub(super) fn ytdlp_subs_only_args(opts: &MediaDownloadOptions, has_ffmpeg: bool) -> Vec<String> {
+    let mut args = vec![
+        "--skip-download".into(),
+        "--no-overwrites".into(),
+        "--quiet".into(),
+        "--no-progress".into(),
+        "--sub-langs".into(),
+        sanitize_sub_langs(&opts.sub_langs),
+        "--write-subs".into(),
+        "--sleep-subtitles".into(),
+        "2".into(),
+        "--ignore-errors".into(),
+    ];
+    if opts.auto_subs {
+        args.push("--write-auto-subs".into());
+    }
+    if has_ffmpeg {
+        // "En el vídeo" se mezcla después desde el .srt.
+        let format = match opts.subtitles.trim().to_ascii_lowercase().as_str() {
+            "vtt" => Some("vtt"),
+            "ass" => Some("ass"),
+            "lrc" => Some("lrc"),
+            "original" => None,
+            _ => Some("srt"),
+        };
+        if let Some(format) = format {
+            args.push("--convert-subs".into());
+            args.push(format.into());
+        }
+    }
+    args
+}
+
 pub(super) fn ytdlp_subtitle_args(opts: &MediaDownloadOptions, has_ffmpeg: bool) -> Vec<String> {
     let mode = opts.subtitles.trim().to_ascii_lowercase();
-    if opts.kind.eq_ignore_ascii_case("audio") || mode == "none" || mode.is_empty() {
+    if mode == "none" || mode.is_empty() || !wants_subs_with_video(opts) {
         return Vec::new();
     }
+    // El audio extraído no conserva un contenedor de vídeo: "en el vídeo" se guarda como .srt al lado.
     let mut args = vec![
         "--sub-langs".into(),
         sanitize_sub_langs(&opts.sub_langs),
         "--write-subs".into(),
+        // `es.*` expande a varias pistas (es, es-orig, es-419…) y cada una es una
+        // petición; en listas YouTube responde 429. Espaciamos las peticiones y
+        // evitamos que un fallo de subtítulos descarte el vídeo entero.
+        "--sleep-subtitles".into(),
+        "2".into(),
+        "--ignore-errors".into(),
     ];
     if opts.auto_subs {
         args.push("--write-auto-subs".into());
@@ -119,8 +166,13 @@ pub(super) fn ytdlp_subtitle_args(opts: &MediaDownloadOptions, has_ffmpeg: bool)
     if !has_ffmpeg {
         return args;
     }
+    let audio = opts.kind.eq_ignore_ascii_case("audio");
     match mode.as_str() {
-        "embed" => args.push("--embed-subs".into()),
+        "embed" if !audio => args.push("--embed-subs".into()),
+        "embed" => {
+            args.push("--convert-subs".into());
+            args.push("srt".into());
+        }
         "srt" | "vtt" | "ass" | "lrc" => {
             args.push("--convert-subs".into());
             args.push(mode);
@@ -130,7 +182,11 @@ pub(super) fn ytdlp_subtitle_args(opts: &MediaDownloadOptions, has_ffmpeg: bool)
     args
 }
 
-pub(super) fn ytdlp_extra_args(opts: &MediaDownloadOptions, has_ffmpeg: bool) -> Vec<String> {
+pub(super) fn ytdlp_extra_args(
+    opts: &MediaDownloadOptions,
+    has_ffmpeg: bool,
+    sponsorblock: bool,
+) -> Vec<String> {
     let mut args = Vec::new();
     if !has_ffmpeg {
         return args;
@@ -138,7 +194,7 @@ pub(super) fn ytdlp_extra_args(opts: &MediaDownloadOptions, has_ffmpeg: bool) ->
     if opts.embed_chapters {
         args.push("--embed-chapters".into());
     }
-    if opts.sponsorblock {
+    if opts.sponsorblock && sponsorblock {
         args.push("--sponsorblock-remove".into());
         args.push("sponsor,selfpromo,interaction".into());
     }
@@ -239,7 +295,23 @@ mod tests {
             subtitles: "srt".into(),
             ..Default::default()
         };
-        assert!(super::ytdlp_subtitle_args(&audio, true).is_empty());
+        let args = super::ytdlp_subtitle_args(&audio, true);
+        assert!(args.contains(&"--write-subs".into()));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--convert-subs" && w[1] == "srt"));
+        assert!(!args.contains(&"--embed-subs".into()));
+
+        let audio_embed = MediaDownloadOptions {
+            kind: "audio".into(),
+            subtitles: "embed".into(),
+            ..Default::default()
+        };
+        let args = super::ytdlp_subtitle_args(&audio_embed, true);
+        assert!(!args.contains(&"--embed-subs".into()));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--convert-subs" && w[1] == "srt"));
     }
 
     #[test]

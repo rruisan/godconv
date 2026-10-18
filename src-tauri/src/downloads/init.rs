@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager};
 
 pub async fn initialize(app: AppHandle) {
     let download_dir = load_download_dir(&app);
+    tracing::info!(dir = %download_dir.display(), "carpeta de descargas");
     let persist_dir = persist_folder(&app);
     let extract_path = app_data_dir(&app).join(EXTRACT_FILE);
     let unpacked_path = app_data_dir(&app).join(UNPACKED_FILE);
@@ -54,11 +55,15 @@ pub async fn initialize(app: AppHandle) {
     hub.load_unpacked();
     match result {
         Ok(session) => {
+            tracing::info!("sesión de torrent lista");
             let api = Api::new(session, None);
             hub.api = Some(api.clone());
             drop(hub);
             hide_loaded_torrents(&api);
         }
-        Err(err) => hub.init_error = Some(err),
+        Err(err) => {
+            tracing::error!(error = %err, "no se pudo iniciar la sesión de torrent");
+            hub.init_error = Some(err);
+        }
     }
 }

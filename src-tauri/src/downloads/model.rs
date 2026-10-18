@@ -43,6 +43,14 @@ pub struct MediaDownloadOptions {
     pub embed_chapters: bool,
     #[serde(default)]
     pub sponsorblock: bool,
+    /// De dónde salen los subtítulos: `download` (la web), `fallback` (la web y, si falta, Whisper
+    /// local) o `local` (solo Whisper, sin pedirlos a la web).
+    #[serde(default = "default_sub_source")]
+    pub sub_source: String,
+}
+
+fn default_sub_source() -> String {
+    "download".into()
 }
 
 fn default_sub_langs() -> String {
@@ -85,6 +93,7 @@ impl Default for MediaDownloadOptions {
             audio_quality: default_audio_quality(),
             embed_chapters: false,
             sponsorblock: false,
+            sub_source: default_sub_source(),
         }
     }
 }

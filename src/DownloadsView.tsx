@@ -1049,7 +1049,7 @@ export function DownloadsView({ active }: Props) {
                 Borrar también los archivos del disco
                 <span className="mt-0.5 block text-xs text-faint">
                   {removeDisk
-                    ? "Se eliminan de la lista y del disco. No se puede deshacer."
+                    ? "Se borra la carpeta de esa descarga, con el vídeo o el audio, los subtítulos y las transcripciones. No se puede deshacer."
                     : "Los archivos se quedan en el disco."}
                 </span>
               </span>

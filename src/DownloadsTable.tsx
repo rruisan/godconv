@@ -92,17 +92,26 @@ const COLUMNS: ColumnDef[] = [
   {
     id: "status",
     label: "Estado",
-    width: 116,
+    width: 180,
     sort: (item) => STATUS_LABEL[displayStatus(item)] ?? item.status,
     render: (item) => {
       const shown = displayStatus(item);
       return (
         <span
           className={`flex items-center gap-1.5 ${statusTone(shown)}`}
-          title={item.error ?? (shown === "extracting" ? item.extractStage : null) ?? undefined}
+          title={
+            item.extractStage && (item.status === "checking" || item.status === "downloading")
+              ? item.extractStage
+              : (item.error ?? (shown === "extracting" || shown === "transcribing" ? item.extractStage : null) ?? undefined)
+          }
         >
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot(shown)}`} />
-          <span className="truncate">{STATUS_LABEL[shown] ?? item.status}</span>
+          <span className="truncate">
+            {item.extractStage &&
+            (item.status === "checking" || item.status === "downloading" || shown === "transcribing")
+              ? item.extractStage
+              : (STATUS_LABEL[shown] ?? item.status)}
+          </span>
         </span>
       );
     },
@@ -180,9 +189,13 @@ const COLUMNS: ColumnDef[] = [
     label: "Tiempo",
     menuLabel: "Tiempo restante",
     width: 66,
-    sort: (item) => (item.etaSecs != null && item.status === "downloading" ? item.etaSecs : null),
+    sort: (item) => (item.etaSecs != null && (item.status === "downloading" || item.status === "transcribing") ? item.etaSecs : null),
     render: (item) =>
-      item.status === "downloading" && item.etaSecs != null ? formatEta(item.etaSecs) : item.status === "downloading" ? "∞" : dim,
+      (item.status === "downloading" || item.status === "transcribing") && item.etaSecs != null
+        ? formatEta(item.etaSecs)
+        : item.status === "downloading"
+          ? "∞"
+          : dim,
   },
   {
     id: "peers",

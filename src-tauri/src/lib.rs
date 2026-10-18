@@ -11,5 +11,6 @@ mod ocr;
 mod probe;
 mod shared;
 mod tracks;
+mod transcribe;
 
 pub use app::run;
