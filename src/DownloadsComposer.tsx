@@ -552,6 +552,12 @@ function TorrentOptionsPanel({
                 label: EXTRACT_QUALITY_LABEL[value],
               }))}
             />
+            {torrent.extractAudioQuality === "original" && (
+              <p className="mt-1.5 text-[11px] text-faint">
+                Máxima copia la pista tal cual (sin recodificar): recodificar no mejora el audio y
+                suele pesar más. El formato elegido solo se aplica en Alta y Media.
+              </p>
+            )}
           </Field>
         ) : (
           <p className="text-[11px] text-faint">Copia la pista tal cual, sin recodificar.</p>
