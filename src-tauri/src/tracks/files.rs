@@ -10,6 +10,20 @@ pub(super) fn cleanup(jobs: &[TrackJob]) {
     }
 }
 
+/// Archivo final que ya dejó una tanda anterior para esta pista (o su alternativa .mka).
+/// Solo se renombra a su nombre final cuando está completo, así que si existe y no está
+/// vacío, vale.
+pub(super) fn finished_output(job: &TrackJob) -> Option<PathBuf> {
+    if !job.reusable {
+        return None;
+    }
+    let alt = job.fallback.as_ref().map(|(alt, _, _)| alt);
+    std::iter::once(&job.output)
+        .chain(alt)
+        .find(|path| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0))
+        .cloned()
+}
+
 /// Restos de una extracción cortada (cierre de la app, corte de luz…).
 pub(super) fn remove_stale_temps(video: &Path) {
     let (Some(dir), Some(stem)) = (video.parent(), video.file_stem().and_then(|s| s.to_str()))

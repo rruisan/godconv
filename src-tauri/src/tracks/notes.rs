@@ -16,6 +16,8 @@ pub(super) struct Notes {
     pub(super) empty: usize,
     pub(super) no_subs: usize,
     pub(super) no_audio: usize,
+    /// Vídeos con pistas ya extraídas en una tanda anterior que se reaprovecharon.
+    pub(super) reused: usize,
 }
 
 impl Notes {
@@ -66,6 +68,13 @@ impl Notes {
         }
         if self.no_audio > 0 {
             out.push(format!("{} no trae pistas de audio.", scope(self.no_audio)));
+        }
+        if self.reused > 0 {
+            let verb = if videos <= 1 { "tenía" } else { "tenían" };
+            out.push(format!(
+                "{} ya {verb} pistas extraídas de antes y se reaprovecharon.",
+                scope(self.reused)
+            ));
         }
         out
     }

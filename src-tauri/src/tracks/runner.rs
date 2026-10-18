@@ -10,11 +10,12 @@ use crate::ocr;
 use crate::probe::{is_video_path, probe_tracks, TrackInfo};
 use crate::tracks::codecs::input_args;
 use crate::tracks::control::ExtractControl;
-use crate::tracks::files::{cleanup, remove_stale_temps};
+use crate::tracks::files::{cleanup, finished_output, remove_stale_temps};
 use crate::tracks::job::{finish_job, plan_job, Step, TrackJob};
 use crate::tracks::naming::{track_label, unique_track_path_in};
 use crate::tracks::notes::Notes;
 use crate::tracks::plan::ExtractPlan;
+use crate::tracks::throttle::take_turn;
 
 pub(super) const CANCELLED: &str = "Cancelado";
 
@@ -157,8 +158,20 @@ async fn extract_one(
             Err(err) => errors.push(format!("{}: {err}", track_label(&track))),
         }
     }
+    // Lo que una tanda anterior (cortada al cerrar la app) ya dejó terminado no se rehace.
+    let mut files = Vec::new();
+    jobs.retain(|job| match finished_output(job) {
+        Some(path) => {
+            files.push(path.to_string_lossy().into_owned());
+            false
+        }
+        None => true,
+    });
+    if !files.is_empty() {
+        notes.reused += 1;
+    }
     if jobs.is_empty() {
-        return Ok((Vec::new(), errors));
+        return Ok((files, errors));
     }
 
     if ctx.nested {
@@ -176,7 +189,6 @@ async fn extract_one(
         return Err(CANCELLED.into());
     }
 
-    let mut files = Vec::new();
     let ocr_total = jobs
         .iter()
         .zip(&results)
@@ -217,6 +229,15 @@ async fn run_jobs(
     duration_ms: Option<i64>,
 ) -> Vec<Result<(), String>> {
     let n = jobs.len();
+    let encoders = jobs.iter().filter(|job| job.encodes).count();
+    let turn = take_turn(ctx.video, encoders, &ctx.ctl.cancelled, |why| {
+        ctx.ctl.set_stage(format!("{}{why}", ctx.prefix));
+    })
+    .await;
+    let Some(_turn) = turn else {
+        return vec![Err(CANCELLED.into()); n];
+    };
+
     if n > 1 {
         let mut args = input_args(ctx.video);
         for job in jobs.iter() {

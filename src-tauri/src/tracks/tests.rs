@@ -93,3 +93,52 @@ fn slug_strips_junk() {
     assert_eq!(slug("Forced / SDH"), "forced-sdh");
     assert_eq!(slug("und"), "und");
 }
+
+#[test]
+fn finished_outputs_are_reused_only_when_complete() {
+    use super::files::finished_output;
+    use super::job::{Step, TrackJob};
+
+    let dir = std::env::temp_dir().join(format!("godconv-reuse-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let job = |name: &str, alt: Option<&str>, reusable: bool| TrackJob {
+        track: track("audio", "aac", Some("spa"), None, 1),
+        output: dir.join(name),
+        tmp: dir.join(format!("{name}.godtmp")),
+        args: Vec::new(),
+        step: Step::Direct,
+        fallback: alt.map(|alt| (dir.join(alt), dir.join(format!("{alt}.godtmp")), Vec::new())),
+        encodes: false,
+        reusable,
+    };
+
+    assert_eq!(finished_output(&job("a.m4a", None, true)), None);
+
+    std::fs::write(dir.join("vacio.mp3"), b"").unwrap();
+    assert_eq!(finished_output(&job("vacio.mp3", None, true)), None);
+
+    std::fs::write(dir.join("b.mp3"), b"data").unwrap();
+    assert_eq!(
+        finished_output(&job("b.mp3", None, true)),
+        Some(dir.join("b.mp3"))
+    );
+    // OCR aproximado: aunque exista, se rehace.
+    assert_eq!(finished_output(&job("b.mp3", None, false)), None);
+
+    // La copia directa cayó a .mka la otra vez.
+    std::fs::write(dir.join("c.mka"), b"data").unwrap();
+    assert_eq!(
+        finished_output(&job("c.m4a", Some("c.mka"), true)),
+        Some(dir.join("c.mka"))
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn max_quality_keeps_the_original_audio() {
+    assert!(ExtractPlan::new("mp3", "srt", "original").keep_audio_as_is());
+    assert!(ExtractPlan::new("original", "srt", "alta").keep_audio_as_is());
+    assert!(!ExtractPlan::new("mp3", "srt", "alta").keep_audio_as_is());
+    assert!(!ExtractPlan::new("mp3", "srt", "media").keep_audio_as_is());
+}

@@ -37,6 +37,12 @@ impl ExtractPlan {
         is_original(&self.audio)
     }
 
+    /// «Original» o calidad «Máxima»: la pista se copia tal cual. Recodificar a un
+    /// formato con pérdida no puede mejorarla, solo empeorarla y, a menudo, hacerla más pesada.
+    pub fn keep_audio_as_is(&self) -> bool {
+        self.audio_original() || self.audio_quality == "original"
+    }
+
     pub fn subs_original(&self) -> bool {
         is_original(&self.subs)
     }

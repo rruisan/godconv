@@ -34,6 +34,11 @@ pub(super) struct TrackJob {
     pub(super) step: Step,
     /// Alternativa si la copia directa falla (AAC suelto → .mka).
     pub(super) fallback: Option<(PathBuf, PathBuf, Vec<String>)>,
+    /// Recodifica audio: ocupa un hilo de CPU mientras dura la pasada.
+    pub(super) encodes: bool,
+    /// Si su archivo final ya existe (de una tanda anterior cortada), vale tal cual.
+    /// No vale el OCR aproximado: con el paquete del idioma ya instalado se rehace.
+    pub(super) reusable: bool,
 }
 
 pub(super) fn plan_job(
@@ -46,7 +51,7 @@ pub(super) fn plan_job(
     let plan = ctx.plan;
 
     if track.kind == "audio" {
-        if plan.audio_original() {
+        if plan.keep_audio_as_is() {
             let ext = output_ext(&track).unwrap_or("mka");
             let output = ctx.track_path(&track, ext, used);
             let tmp = tmp_beside(&output);
@@ -69,6 +74,8 @@ pub(super) fn plan_job(
                 args,
                 step: Step::Direct,
                 fallback,
+                encodes: false,
+                reusable: true,
             });
         }
         let ext = audio::output_ext(&plan.audio)?;
@@ -90,6 +97,8 @@ pub(super) fn plan_job(
             args,
             step: Step::Direct,
             fallback: None,
+            encodes: true,
+            reusable: true,
         });
     }
 
@@ -118,6 +127,7 @@ pub(super) fn plan_job(
             None => None,
         };
         if let Some(engine) = engine {
+            let exact = matches!(language, Some(OcrLanguage::Exact { .. }));
             let format = plan.subs.clone();
             let output = ctx.track_path(&track, subtitles::output_ext(&format)?, used);
             let tmp = output.with_extension("godtmp.sup");
@@ -130,6 +140,8 @@ pub(super) fn plan_job(
                 args,
                 step: Step::Ocr { format, engine },
                 fallback: None,
+                encodes: false,
+                reusable: exact,
             });
         }
         if !is_pgs && wants_text {
@@ -147,6 +159,8 @@ pub(super) fn plan_job(
             args,
             step: Step::Direct,
             fallback: None,
+            encodes: false,
+            reusable: true,
         });
     }
 
@@ -167,6 +181,8 @@ pub(super) fn plan_job(
             args,
             step: Step::Direct,
             fallback: None,
+            encodes: false,
+            reusable: true,
         });
     }
 
@@ -184,6 +200,8 @@ pub(super) fn plan_job(
             args,
             step: Step::Direct,
             fallback: None,
+            encodes: false,
+            reusable: true,
         });
     }
     let tmp = output.with_extension("godtmp.srt");
@@ -196,6 +214,8 @@ pub(super) fn plan_job(
         args,
         step: Step::SrtTo(format),
         fallback: None,
+        encodes: false,
+        reusable: true,
     })
 }
 
