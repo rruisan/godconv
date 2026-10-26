@@ -9,9 +9,10 @@ use crate::downloads::media::hub::{MediaHandle, MediaJobState};
 use crate::downloads::media::jobs::kill_job;
 use crate::downloads::media::recovery::{looks_like_file_lock_error, recover_locked_output};
 use crate::downloads::media::ytdlp::args::{
-    ytdlp_extra_args, ytdlp_output_template, ytdlp_selection_args, ytdlp_subs_only_args,
-    ytdlp_subtitle_args, ytdlp_thumbnail_args,
+    wants_subs_with_video, ytdlp_extra_args, ytdlp_output_template, ytdlp_selection_args,
+    ytdlp_subs_only_args, ytdlp_subtitle_args, ytdlp_thumbnail_args,
 };
+use crate::downloads::media::ytdlp::captions::{download_youtube_captions, is_youtube_url};
 use crate::downloads::media::ytdlp::progress::{
     parse_download_progress, parse_playlist_item, ProgressLine,
 };
@@ -44,7 +45,16 @@ pub(crate) async fn download_with_ytdlp(
     app: &AppHandle,
     handle: &MediaHandle,
 ) -> Result<Option<String>, String> {
-    run_ytdlp(app, handle, false).await
+    let note = run_ytdlp(app, handle, false).await?;
+    if handle.cancelled.load(Ordering::SeqCst) {
+        return Err("Cancelado".into());
+    }
+    let sub_note = if fetch_captions_with_media(handle).await {
+        download_youtube_captions(app, handle).await?
+    } else {
+        None
+    };
+    Ok(merge_notes(note, sub_note))
 }
 
 /// Pasada extra que solo baja subtítulos (sin tocar los vídeos ya descargados).
@@ -52,7 +62,33 @@ pub(crate) async fn download_subtitles_only(
     app: &AppHandle,
     handle: &MediaHandle,
 ) -> Result<(), String> {
+    let youtube = {
+        let snap = handle.state.lock().await;
+        is_youtube_url(&snap.url)
+    };
+    if youtube {
+        // En YouTube `--write-subs` pide la pista `variant=gemini` y acaba en 429.
+        return download_youtube_captions(app, handle).await.map(|_| ());
+    }
     run_ytdlp(app, handle, true).await.map(|_| ())
+}
+
+async fn fetch_captions_with_media(handle: &MediaHandle) -> bool {
+    let snap = handle.state.lock().await;
+    let mode = snap.options.subtitles.trim().to_ascii_lowercase();
+    is_youtube_url(&snap.url)
+        && wants_subs_with_video(&snap.options)
+        && !mode.is_empty()
+        && mode != "none"
+}
+
+fn merge_notes(left: Option<String>, right: Option<String>) -> Option<String> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(format!("{left} {right}")),
+        (Some(left), None) => Some(left),
+        (None, Some(right)) => Some(right),
+        (None, None) => None,
+    }
 }
 
 async fn run_ytdlp(
@@ -156,9 +192,8 @@ async fn run_ytdlp(
         let up = sponsorblock_answers().await;
         if !up {
             tracing::warn!("SponsorBlock no responde; la descarga sigue sin quitar patrocinios");
-            sponsor_note = Some(
-                "No se quitaron los patrocinios: SponsorBlock no respondió.".to_string(),
-            );
+            sponsor_note =
+                Some("No se quitaron los patrocinios: SponsorBlock no respondió.".to_string());
         }
         up
     };
@@ -172,11 +207,18 @@ async fn run_ytdlp(
         };
         snap.item.base_percent = snap.percent;
     }
+    // En YouTube los subtítulos se bajan después, sin `variant=gemini`. Pedirlos aquí
+    // responde 429 y no deja ningún archivo.
+    let youtube = is_youtube_url(&url);
     if subs_only {
-        args.extend(ytdlp_subs_only_args(&options, has_ffmpeg));
+        if !youtube {
+            args.extend(ytdlp_subs_only_args(&options, has_ffmpeg));
+        }
     } else {
         args.extend(ytdlp_selection_args(&options, has_ffmpeg));
-        args.extend(ytdlp_subtitle_args(&options, has_ffmpeg));
+        if !youtube {
+            args.extend(ytdlp_subtitle_args(&options, has_ffmpeg));
+        }
         args.extend(ytdlp_thumbnail_args(&options, has_ffmpeg));
         args.extend(ytdlp_extra_args(&options, has_ffmpeg, sponsorblock));
     }
@@ -253,11 +295,11 @@ async fn finish_ytdlp(
 ) -> Result<Option<String>, String> {
     match finalize_ytdlp_result(handle, code, stderr).await {
         Ok(()) => Ok(sponsor_note),
-        Err(err) if sponsorblock_blocked(&err) && has_output(handle).await => Ok(Some(
-            sponsor_note.unwrap_or_else(|| {
+        Err(err) if sponsorblock_blocked(&err) && has_output(handle).await => {
+            Ok(Some(sponsor_note.unwrap_or_else(|| {
                 "No se quitaron los patrocinios: SponsorBlock no respondió.".into()
-            }),
-        )),
+            })))
+        }
         Err(err) => Err(err),
     }
 }
