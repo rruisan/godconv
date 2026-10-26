@@ -122,11 +122,17 @@ pub(super) async fn generate_missing(
             app,
             path,
             &language,
+            &options.transcribe_quality,
             &handle.cancelled,
             &handle.child,
             |fraction| {
                 let overall = (index as f32 + fraction) / total as f32;
-                set_stage_now(handle, &label, Some(overall * 100.0), eta_secs(started, overall));
+                set_stage_now(
+                    handle,
+                    &label,
+                    Some(overall * 100.0),
+                    eta_secs(started, overall),
+                );
             },
         )
         .await;

@@ -402,7 +402,9 @@ fn remove_stem_sidecars(path: &Path, output_dir: &Path) {
             continue;
         };
         if name.eq_ignore_ascii_case(path.file_name().and_then(|n| n.to_str()).unwrap_or(""))
-            || name.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase())
+            || name
+                .to_ascii_lowercase()
+                .starts_with(&prefix.to_ascii_lowercase())
         {
             let _ = std::fs::remove_file(entry.path());
         }
