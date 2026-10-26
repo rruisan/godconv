@@ -20,12 +20,14 @@ pub struct Transcript {
     pub language: Option<String>,
 }
 
-/// `language`: código de dos letras o `auto`. `None` = no se oyó voz.
+/// `language`: código de dos letras o `auto`. `quality`: `fast`, `balanced` o `precise`.
+/// `None` = no se oyó voz.
 /// El proceso se registra en `child_slot` para que pausar/borrar pueda matarlo.
 pub async fn transcribe_to_srt(
     app: &AppHandle,
     media: &Path,
     language: &str,
+    quality: &str,
     cancelled: &AtomicBool,
     child_slot: &Arc<Mutex<Option<CommandChild>>>,
     mut on_progress: impl FnMut(f32),
@@ -50,6 +52,7 @@ pub async fn transcribe_to_srt(
         &tmp,
         media,
         language,
+        quality,
         cancelled,
         child_slot,
         &mut on_progress,
@@ -66,6 +69,7 @@ async fn run_in(
     tmp: &Path,
     media: &Path,
     language: &str,
+    quality: &str,
     cancelled: &AtomicBool,
     child_slot: &Arc<Mutex<Option<CommandChild>>>,
     on_progress: &mut impl FnMut(f32),
@@ -96,6 +100,7 @@ async fn run_in(
     }
 
     let out_base = tmp.join("out");
+    let decode = decode_for(quality);
     let args = [
         "-m",
         &layout.model().to_string_lossy(),
@@ -104,7 +109,9 @@ async fn run_in(
         "-l",
         language,
         "-bs",
-        "5",
+        decode.beam,
+        "-bo",
+        decode.best_of,
         "-osrt",
         "-of",
         &out_base.to_string_lossy(),
@@ -192,6 +199,31 @@ async fn run_in(
     }))
 }
 
+struct Decode {
+    /// Candidatos que Whisper compara a la vez. 1 es greedy: una sola lectura.
+    beam: &'static str,
+    /// Reintentos cuando la primera lectura no convence. Con beam > 1 no se usa.
+    best_of: &'static str,
+}
+
+/// `fast` es varias veces más rápida; `precise` es la que había fija (beam 5).
+fn decode_for(quality: &str) -> Decode {
+    match quality {
+        "fast" => Decode {
+            beam: "1",
+            best_of: "1",
+        },
+        "balanced" => Decode {
+            beam: "2",
+            best_of: "1",
+        },
+        _ => Decode {
+            beam: "5",
+            best_of: "5",
+        },
+    }
+}
+
 /// `whisper_print_progress_callback: progress =  42%`
 fn parse_progress(line: &str) -> Option<f32> {
     let rest = line.split("progress =").nth(1)?;
@@ -221,7 +253,19 @@ fn whisper_error(tail: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_detected_language, parse_progress};
+    use super::{decode_for, parse_detected_language, parse_progress};
+
+    #[test]
+    fn quality_picks_how_hard_whisper_searches() {
+        let fast = decode_for("fast");
+        assert_eq!((fast.beam, fast.best_of), ("1", "1"));
+        let balanced = decode_for("balanced");
+        assert_eq!((balanced.beam, balanced.best_of), ("2", "1"));
+        let precise = decode_for("precise");
+        assert_eq!((precise.beam, precise.best_of), ("5", "5"));
+        let unknown = decode_for("no-es-una-calidad");
+        assert_eq!((unknown.beam, unknown.best_of), ("5", "5"));
+    }
 
     #[test]
     fn reads_whisper_log_lines() {

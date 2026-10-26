@@ -47,10 +47,17 @@ pub struct MediaDownloadOptions {
     /// local) o `local` (solo Whisper, sin pedirlos a la web).
     #[serde(default = "default_sub_source")]
     pub sub_source: String,
+    /// `fast`, `balanced` o `precise`. Solo aplica si `sub_source` no es `download`.
+    #[serde(default = "default_transcribe_quality")]
+    pub transcribe_quality: String,
 }
 
 fn default_sub_source() -> String {
     "download".into()
+}
+
+fn default_transcribe_quality() -> String {
+    "precise".into()
 }
 
 fn default_sub_langs() -> String {
@@ -94,6 +101,7 @@ impl Default for MediaDownloadOptions {
             embed_chapters: false,
             sponsorblock: false,
             sub_source: default_sub_source(),
+            transcribe_quality: default_transcribe_quality(),
         }
     }
 }

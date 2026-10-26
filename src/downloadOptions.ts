@@ -8,6 +8,7 @@ import type {
   MediaQuality,
   MediaSubtitles,
   MediaType,
+  TranscribeQuality,
   Quality,
   TorrentAudioExtract,
   TorrentDownloadOptions,
@@ -57,6 +58,7 @@ export const DEFAULT_MEDIA_OPTIONS: MediaDownloadOptions = {
   subLangs: "es.*,en.*",
   autoSubs: true,
   subSource: "download",
+  transcribeQuality: "precise",
   audioQuality: "0",
   playlist: false,
   embedThumbnail: false,
@@ -105,6 +107,36 @@ export const MEDIA_AUDIO_QUALITY_OPTIONS: { value: MediaAudioQuality; label: str
   { value: "320K", label: "320 kbps" },
   { value: "192K", label: "192 kbps" },
   { value: "128K", label: "128 kbps" },
+];
+
+export const TRANSCRIBE_QUALITY_OPTIONS: {
+  value: TranscribeQuality;
+  label: string;
+  /** Texto del desplegable: se compara una opción con otra sin abrir más. */
+  menu: string;
+  /** Qué significa la opción elegida, debajo del desplegable. */
+  detail: string;
+}[] = [
+  {
+    value: "fast",
+    label: "Rápida",
+    menu: "Rápida · varias veces más veloz",
+    detail:
+      "En voz clara el texto sale casi igual. Con ruido, música o acentos pierde más palabras.",
+  },
+  {
+    value: "balanced",
+    label: "Equilibrada",
+    menu: "Equilibrada · un punto medio",
+    detail: "Notablemente más rápida que la precisa. En la práctica el texto cambia poco.",
+  },
+  {
+    value: "precise",
+    label: "Precisa",
+    menu: "Precisa · la más lenta",
+    detail:
+      "Mira más formas de oír cada frase. Aguanta mejor el ruido, la música de fondo y las frases difíciles.",
+  },
 ];
 
 export const MEDIA_SUBTITLE_FILE_OPTIONS: { value: MediaSubtitles; label: string }[] = [
@@ -286,12 +318,19 @@ export function subLangsLabel(raw: string | null | undefined) {
   return langs.join(", ");
 }
 
+export function transcribeQualityLabel(value: string | null | undefined) {
+  return TRANSCRIBE_QUALITY_OPTIONS.find((item) => item.value === value)?.label ?? "Precisa";
+}
+
 export function mediaSubtitlesLabel(opts: MediaDownloadOptions | null | undefined) {
   if (!opts || opts.subtitles === "none") return null;
   const mode = opts.kind === "audio" && opts.subtitles === "embed" ? "srt" : opts.subtitles;
   const where =
     mode === "embed" ? "incrustados" : mode === "original" ? "archivo" : mode.toUpperCase();
-  return `Subs ${where} (${subLangsLabel(opts.subLangs)})`;
+  const base = `Subs ${where} (${subLangsLabel(opts.subLangs)})`;
+  if (opts.subSource !== "local" && opts.subSource !== "fallback") return base;
+  const quality = transcribeQualityLabel(opts.transcribeQuality).toLowerCase();
+  return opts.subSource === "fallback" ? `${base} · IA ${quality} si faltan` : `${base} · IA ${quality}`;
 }
 
 export function mediaOptionsSummary(opts: MediaDownloadOptions | null | undefined) {
@@ -322,6 +361,7 @@ export function normalizeMediaOptions(raw: Partial<MediaDownloadOptions>): Media
     subLangs: typeof raw.subLangs === "string" && raw.subLangs.trim() ? raw.subLangs : DEFAULT_MEDIA_OPTIONS.subLangs,
     autoSubs: raw.autoSubs == null ? true : Boolean(raw.autoSubs),
     subSource: raw.subSource === "fallback" || raw.subSource === "local" ? raw.subSource : "download",
+    transcribeQuality: asTranscribeQuality(raw.transcribeQuality),
     audioQuality: asMediaAudioQuality(raw.audioQuality),
     playlist: Boolean(raw.playlist),
     embedThumbnail: Boolean(raw.embedThumbnail),
@@ -436,6 +476,10 @@ export function asMediaSubtitles(value: string): MediaSubtitles {
 
 export function asMediaAudioQuality(value: unknown): MediaAudioQuality {
   return MEDIA_AUDIO_QUALITY_OPTIONS.some((item) => item.value === value) ? (value as MediaAudioQuality) : "0";
+}
+
+export function asTranscribeQuality(value: unknown): TranscribeQuality {
+  return TRANSCRIBE_QUALITY_OPTIONS.some((item) => item.value === value) ? (value as TranscribeQuality) : "precise";
 }
 
 export function asQuality(value: unknown): Quality {

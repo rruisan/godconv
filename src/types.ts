@@ -96,6 +96,8 @@ export type MediaContainer = "mp4" | "mkv" | "webm" | "original";
 export type MediaAudioFormat = "mp3" | "m4a" | "opus" | "flac" | "wav" | "ogg";
 export type MediaAudioQuality = "0" | "320K" | "192K" | "128K";
 export type MediaSubSource = "download" | "fallback" | "local";
+/** Qué tan a fondo busca Whisper cada frase: más calidad, más lenta. */
+export type TranscribeQuality = "fast" | "balanced" | "precise";
 export type MediaSubtitles = "none" | "embed" | "srt" | "vtt" | "ass" | "original";
 export type TorrentFileFilter = "all" | "video" | "audio";
 export type TorrentAudioExtract = "none" | "original" | (typeof AUDIO_FORMATS)[number];
@@ -110,6 +112,8 @@ export interface MediaDownloadOptions {
   subLangs: string;
   autoSubs: boolean;
   subSource: MediaSubSource;
+  /** Solo se usa si el origen es `fallback` o `local`. */
+  transcribeQuality: TranscribeQuality;
   audioQuality: MediaAudioQuality;
   playlist: boolean;
   embedThumbnail: boolean;

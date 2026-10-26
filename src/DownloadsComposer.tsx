@@ -20,9 +20,11 @@ import {
   MEDIA_CONTAINER_OPTIONS,
   MEDIA_QUALITY_OPTIONS,
   MEDIA_SUBTITLE_FILE_OPTIONS,
+  TRANSCRIBE_QUALITY_OPTIONS,
   SUB_LANGUAGES,
   TORRENT_AUDIO_EXTRACT_OPTIONS,
   TORRENT_SUB_EXTRACT_OPTIONS,
+  asTranscribeQuality,
   detectAddKind,
   encodeSubLangs,
   extractModeLabel,
@@ -440,6 +442,33 @@ function MediaOptionsPanel({
             </span>
           ) : null}
         </Field>
+        {media.subSource !== "download" ? (
+          <Field label="Calidad de la transcripción">
+            <select
+              value={asTranscribeQuality(media.transcribeQuality)}
+              onChange={(e) =>
+                onMedia({
+                  ...media,
+                  transcribeQuality: asTranscribeQuality(e.target.value),
+                })
+              }
+              className={`${selectClass} w-full`}
+            >
+              {TRANSCRIBE_QUALITY_OPTIONS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.menu}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] leading-snug text-faint">
+              {
+                TRANSCRIBE_QUALITY_OPTIONS.find(
+                  (item) => item.value === asTranscribeQuality(media.transcribeQuality),
+                )?.detail
+              }
+            </p>
+          </Field>
+        ) : null}
       </OptionSection>
 
       <OptionSection title="Extras">
