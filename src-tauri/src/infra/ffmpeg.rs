@@ -99,7 +99,7 @@ pub async fn run_ffmpeg_watch(
 
 /// Por debajo de lo normal: usa la CPU que sobre sin quitársela a lo que el usuario
 /// tiene delante. Si no se puede cambiar, sigue con la prioridad normal.
-fn lower_priority(pid: u32) {
+pub(crate) fn lower_priority(pid: u32) {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
         OpenProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, PROCESS_SET_INFORMATION,

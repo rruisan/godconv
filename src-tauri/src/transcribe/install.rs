@@ -1,15 +1,17 @@
-//! Instalación bajo demanda del motor (whisper.cpp), el modelo y el detector de voz.
+//! Instalación bajo demanda del motor (whisper.cpp), el modelo y el detector de voz, y aparte
+//! del separador de hablantes (sherpa-onnx), que solo baja quien lo usa.
 
-use std::io::Write;
-use std::path::Path;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use tauri::AppHandle;
 
 use super::download::download_file;
 use super::layout::{
-    has_nvidia, release_url, wanted_in_zip, Layout, CPU_ZIP, CUDA_ZIP, MODEL, MODEL_URL, VAD,
-    VAD_URL,
+    diarizer_url, embedding_url, has_nvidia, release_url, segmentation_url, wanted_in_zip, Layout,
+    CPU_ZIP, CUDA_ZIP, DIARIZER_FILES, DIARIZER_TAR, EMBEDDING, MODEL, MODEL_URL,
+    SEGMENTATION_IN_TAR, SEGMENTATION_TAR, VAD, VAD_URL,
 };
 
 /// Evita que dos descargas instalen a la vez lo mismo.
@@ -67,6 +69,149 @@ pub async fn ensure_installed(
         .await?;
     }
     Ok(())
+}
+
+/// Deja listo el separador de hablantes. Mismo contrato que [`ensure_installed`].
+pub async fn ensure_speakers_installed(
+    app: &AppHandle,
+    cancelled: &AtomicBool,
+    mut on_progress: impl FnMut(&str, f32),
+) -> Result<(), String> {
+    let layout = Layout::of(app);
+    if layout.has_diarizer() {
+        return Ok(());
+    }
+    let _guard = INSTALL_LOCK.lock().await;
+    if layout.has_diarizer() {
+        return Ok(());
+    }
+
+    let missing_engine = !layout.diarizer_exe().is_file();
+    let missing_segmentation = !layout.segmentation().is_file();
+    let missing_embedding = !layout.embedding().is_file();
+    let total = [
+        (missing_engine, DIARIZER_TAR.1),
+        (missing_segmentation, SEGMENTATION_TAR.1),
+        (missing_embedding, EMBEDDING.1),
+    ]
+    .iter()
+    .filter(|(missing, _)| *missing)
+    .map(|(_, size)| size)
+    .sum::<u64>()
+    .max(1) as f32;
+    let mut finished = 0u64;
+    const STAGE: &str = "Descargando separador de hablantes";
+
+    if missing_engine {
+        let tar = layout.speakers_dir().join(DIARIZER_TAR.0);
+        let base = finished;
+        download_file(&diarizer_url(), &tar, cancelled, |done, _| {
+            on_progress(STAGE, (base + done) as f32 / total);
+        })
+        .await?;
+        on_progress(
+            "Instalando separador de hablantes",
+            (base + DIARIZER_TAR.1) as f32 / total,
+        );
+        let dir = layout.diarizer_dir();
+        let picks = DIARIZER_FILES
+            .iter()
+            .map(|name| (name.to_string(), dir.join(name)))
+            .collect();
+        unpack(tar, picks).await?;
+        finished += DIARIZER_TAR.1;
+    }
+
+    if missing_segmentation {
+        let tar = layout.speakers_dir().join(SEGMENTATION_TAR.0);
+        let base = finished;
+        download_file(&segmentation_url(), &tar, cancelled, |done, _| {
+            on_progress(STAGE, (base + done) as f32 / total);
+        })
+        .await?;
+        unpack(
+            tar,
+            vec![(SEGMENTATION_IN_TAR.into(), layout.segmentation())],
+        )
+        .await?;
+        finished += SEGMENTATION_TAR.1;
+    }
+
+    if missing_embedding {
+        let base = finished;
+        download_file(
+            &embedding_url(),
+            &layout.embedding(),
+            cancelled,
+            |done, _| {
+                on_progress(STAGE, (base + done) as f32 / total);
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Saca `picks` del `.tar.bz2` y lo borra después.
+async fn unpack(tar: PathBuf, picks: Vec<(String, PathBuf)>) -> Result<(), String> {
+    let source = tar.clone();
+    tokio::task::spawn_blocking(move || extract_from_tar_bz2(&source, &picks))
+        .await
+        .map_err(|e| e.to_string())??;
+    let _ = tokio::fs::remove_file(&tar).await;
+    Ok(())
+}
+
+/// `picks`: (nombre del archivo dentro del tar, sin carpeta; destino). Se escriben en el orden
+/// de `picks` aunque en el tar vengan en otro, para que el último marque el final.
+fn extract_from_tar_bz2(tar_path: &Path, picks: &[(String, PathBuf)]) -> Result<(), String> {
+    let file = std::fs::File::open(tar_path).map_err(|e| e.to_string())?;
+    let mut archive = tar::Archive::new(bzip2::read::BzDecoder::new(file));
+    let mut found: Vec<Option<Vec<u8>>> = vec![None; picks.len()];
+    let entries = archive
+        .entries()
+        .map_err(|e| format!("Paquete dañado: {e}"))?;
+    for entry in entries {
+        let mut entry = entry.map_err(|e| format!("Paquete dañado: {e}"))?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let name = entry
+            .path()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let Some(index) = picks
+            .iter()
+            .position(|(wanted, _)| wanted.eq_ignore_ascii_case(&name))
+        else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{name}: {e}"))?;
+        found[index] = Some(bytes);
+    }
+    for ((name, dest), bytes) in picks.iter().zip(found) {
+        let bytes = bytes.ok_or_else(|| format!("El paquete no contiene {name}."))?;
+        write_atomically(dest, &bytes).map_err(|e| format!("{name}: {e}"))?;
+    }
+    Ok(())
+}
+
+fn write_atomically(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut tmp_name = dest.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = dest.with_file_name(tmp_name);
+    let mut out = std::fs::File::create(&tmp)?;
+    out.write_all(bytes)?;
+    out.flush()?;
+    drop(out);
+    std::fs::rename(&tmp, dest)
 }
 
 fn extract_engine(zip_path: &Path, dir: &Path) -> Result<(), String> {
@@ -132,6 +277,70 @@ mod tests {
         assert!(dir.join("whisper-cli.exe").is_file());
         assert!(dir.join("ggml-cuda.dll").is_file() || dir.join("ggml.dll").is_file());
         assert!(!dir.join("SDL2.dll").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Saca solo lo pedido, sin carpetas, y falla si falta algo.
+    #[test]
+    fn picks_files_out_of_tar_bz2() {
+        use std::io::Write;
+
+        let dir = std::env::temp_dir().join(format!("godconv-tar-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tar_path = dir.join("pack.tar.bz2");
+        {
+            let file = std::fs::File::create(&tar_path).unwrap();
+            let encoder = bzip2::write::BzEncoder::new(file, bzip2::Compression::fast());
+            let mut builder = tar::Builder::new(encoder);
+            for (name, body) in [
+                ("pack/bin/tool.exe", b"exe".as_slice()),
+                ("pack/bin/lib.dll", b"dll".as_slice()),
+                ("pack/README.md", b"readme".as_slice()),
+            ] {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(body.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                builder.append_data(&mut header, name, body).unwrap();
+            }
+            builder
+                .into_inner()
+                .unwrap()
+                .finish()
+                .unwrap()
+                .flush()
+                .unwrap();
+        }
+
+        let out = dir.join("out");
+        let picks = vec![
+            ("lib.dll".to_string(), out.join("lib.dll")),
+            ("tool.exe".to_string(), out.join("tool.exe")),
+        ];
+        super::extract_from_tar_bz2(&tar_path, &picks).unwrap();
+        assert_eq!(std::fs::read(out.join("tool.exe")).unwrap(), b"exe");
+        assert_eq!(std::fs::read(out.join("lib.dll")).unwrap(), b"dll");
+        assert!(!out.join("README.md").exists());
+
+        let missing = vec![("nope.dll".to_string(), out.join("nope.dll"))];
+        assert!(super::extract_from_tar_bz2(&tar_path, &missing).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `GODCONV_DIARIZER_TAR=<tar.bz2> cargo test extracts_real_diarizer -- --ignored`
+    #[test]
+    #[ignore]
+    fn extracts_real_diarizer() {
+        let tar = std::env::var("GODCONV_DIARIZER_TAR").expect("GODCONV_DIARIZER_TAR");
+        let dir = std::env::temp_dir().join(format!("godconv-sherpa-{}", uuid::Uuid::new_v4()));
+        let picks: Vec<_> = super::DIARIZER_FILES
+            .iter()
+            .map(|name| (name.to_string(), dir.join(name)))
+            .collect();
+        super::extract_from_tar_bz2(std::path::Path::new(&tar), &picks).unwrap();
+        for name in super::DIARIZER_FILES {
+            assert!(dir.join(name).is_file(), "{name}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -9,12 +9,14 @@ use tauri::AppHandle;
 
 use crate::downloads::media::hub::MediaHandle;
 use crate::downloads::media::ytdlp::runner::download_subtitles_only;
-use crate::formats::subtitles::{parse_text, write_format};
+use crate::formats::subtitles::write_format;
 use crate::infra::ffmpeg::run_ffmpeg_watch;
 use crate::probe::{is_audio_path, is_video_path, probe_tracks};
-use crate::transcribe::{self, Transcript};
+use crate::transcribe::{self, Marks, Phase, Request, Speakers, Transcript};
 
 const SIDECAR_EXTS: [&str; 5] = ["srt", "vtt", "ass", "ssa", "lrc"];
+/// Tope de hablantes que se acepta pedir; con más, mejor que el agrupamiento decida.
+const MAX_SPEAKERS: u32 = 20;
 
 /// Genera los subtítulos que falten. `Ok(Some(aviso))` si algo no pudo hacerse (la descarga
 /// sigue siendo válida); `Err` solo si se cancela.
@@ -107,7 +109,31 @@ pub(super) async fn generate_missing(
         return fail_or_cancel(handle, format!("Subtítulos por IA no disponibles: {err}"));
     }
 
+    // Sin el separador los subtítulos siguen saliendo, solo que sin marcar las voces.
+    let mut notes: Vec<String> = Vec::new();
+    let mut speakers = speaker_request(&options.speaker_marks, &options.speaker_count);
+    if speakers.is_some() {
+        set_stage(handle, "Preparando el separador de hablantes", None).await;
+        let installed =
+            transcribe::ensure_speakers_installed(app, &handle.cancelled, |stage, fraction| {
+                set_stage_now(handle, stage, Some(fraction * 100.0), None);
+            })
+            .await;
+        if let Err(err) = installed {
+            if handle.cancelled.load(Ordering::SeqCst) {
+                return Err("Cancelado".into());
+            }
+            notes.push(format!("separador no disponible: {err}"));
+            speakers = None;
+        }
+    }
+
     let language = request_language(&options.sub_langs);
+    let request = Request {
+        language: &language,
+        quality: &options.transcribe_quality,
+        speakers,
+    };
     let total = todo.len();
     let started = Instant::now();
     for (index, path) in todo.iter().enumerate() {
@@ -115,38 +141,47 @@ pub(super) async fn generate_missing(
             .file_stem()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let label = format!("Transcribiendo {}/{}", index + 1, total);
+        let counter = format!("{}/{}", index + 1, total);
+        let label = format!("Transcribiendo {counter}");
         set_stage(handle, &label, Some(index as f32 / total as f32 * 100.0)).await;
 
-        let outcome = transcribe::transcribe_to_srt(
+        let outcome = transcribe::transcribe(
             app,
             path,
-            &language,
-            &options.transcribe_quality,
+            &request,
             &handle.cancelled,
             &handle.child,
-            |fraction| {
+            |phase, fraction| {
                 let overall = (index as f32 + fraction) / total as f32;
+                let stage = match phase {
+                    Phase::Speech => label.clone(),
+                    Phase::Speakers => format!("Separando hablantes {counter}"),
+                };
                 set_stage_now(
                     handle,
-                    &label,
+                    &stage,
                     Some(overall * 100.0),
                     eta_secs(started, overall),
                 );
             },
         )
         .await;
-        match outcome {
+        let problem = match outcome {
             Err(_) if handle.cancelled.load(Ordering::SeqCst) => return Err("Cancelado".into()),
-            Err(err) => problems.push(format!("{name}: {err}")),
-            Ok(None) => problems.push(format!("{name}: no se oye voz")),
+            Err(err) => Some(err),
+            Ok(None) => Some("no se oye voz".to_string()),
             Ok(Some(transcript)) => {
-                if let Err(err) =
-                    write_result(app, handle, path, &transcript, &language, &mode).await
-                {
-                    problems.push(format!("{name}: {err}"));
+                if let Some(note) = &transcript.note {
+                    notes.push(format!("{name}: {note}"));
                 }
+                write_result(app, handle, path, &transcript, &mode)
+                    .await
+                    .err()
             }
+        };
+        if let Some(err) = problem {
+            tracing::warn!(file = %path.display(), error = %err, "subtítulos por IA sin generar");
+            problems.push(format!("{name}: {err}"));
         }
     }
 
@@ -154,14 +189,37 @@ pub(super) async fn generate_missing(
         let mut snap = handle.state.lock().await;
         snap.stage = None;
     }
-    if problems.is_empty() {
-        return Ok(None);
+    Ok(summary(&problems, &notes, total))
+}
+
+/// El aviso final: lo que no se generó y, aparte, dónde no se separaron las voces.
+fn summary(problems: &[String], notes: &[String], total: usize) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(first) = problems.first() {
+        parts.push(format!(
+            "Subtítulos por IA: {} de {total} sin generar ({first})",
+            problems.len()
+        ));
     }
-    Ok(Some(format!(
-        "Subtítulos por IA: {} de {total} sin generar ({})",
-        problems.len(),
-        problems[0]
-    )))
+    if let Some(first) = notes.first() {
+        parts.push(format!("Hablantes sin separar ({first})"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// Qué pide la descarga sobre las voces. `None`: no marcarlas.
+fn speaker_request(marks: &str, count: &str) -> Option<Speakers> {
+    let marks = match marks.trim().to_ascii_lowercase().as_str() {
+        "label" => Marks::Label,
+        "dash" => Marks::Dash,
+        _ => return None,
+    };
+    let count = count
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| (2..=MAX_SPEAKERS).contains(n));
+    Some(Speakers { marks, count })
 }
 
 fn fail_or_cancel(handle: &MediaHandle, note: String) -> Result<Option<String>, String> {
@@ -255,14 +313,9 @@ async fn write_result(
     handle: &MediaHandle,
     video: &Path,
     transcript: &Transcript,
-    requested: &str,
     mode: &str,
 ) -> Result<(), String> {
-    let code = transcript
-        .language
-        .clone()
-        .or_else(|| (requested != "auto").then(|| requested.to_string()))
-        .unwrap_or_else(|| "und".into());
+    let code = transcript.language.clone().unwrap_or_else(|| "und".into());
     let stem = video
         .file_stem()
         .map(|n| n.to_string_lossy().into_owned())
@@ -270,14 +323,16 @@ async fn write_result(
     let dir = video.parent().unwrap_or(Path::new("."));
 
     if mode == "embed" {
-        return embed_subs(app, handle, video, &[(code, transcript.srt.clone())]).await;
+        let srt =
+            String::from_utf8(write_format(&transcript.cues, "srt")?).map_err(|e| e.to_string())?;
+        let srt = srt.trim_start_matches('\u{feff}').to_string();
+        return embed_subs(app, handle, video, &[(code, srt)]).await;
     }
     let format = match mode {
         "vtt" | "ass" | "lrc" => mode,
         _ => "srt",
     };
-    let cues = parse_text(&transcript.srt, "srt")?;
-    let bytes = write_format(&cues, format)?;
+    let bytes = write_format(&transcript.cues, format)?;
     // Se escribe aparte y se renombra: un corte a medias no deja un subtítulo truncado que
     // luego se dé por bueno.
     let target = dir.join(format!("{stem}.{code}.{format}"));
@@ -404,7 +459,43 @@ fn iso3(code: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::request_language;
+    use super::{request_language, speaker_request, summary};
+    use crate::transcribe::{Marks, Speakers};
+
+    #[test]
+    fn reads_speaker_options() {
+        assert_eq!(speaker_request("off", "3"), None);
+        assert_eq!(speaker_request("", "auto"), None);
+        assert_eq!(
+            speaker_request("label", "auto"),
+            Some(Speakers {
+                marks: Marks::Label,
+                count: None
+            })
+        );
+        assert_eq!(
+            speaker_request("dash", "3"),
+            Some(Speakers {
+                marks: Marks::Dash,
+                count: Some(3)
+            })
+        );
+        assert_eq!(speaker_request("label", "1").unwrap().count, None);
+        assert_eq!(speaker_request("label", "99").unwrap().count, None);
+    }
+
+    #[test]
+    fn summary_reports_failures_and_unseparated_voices() {
+        assert_eq!(summary(&[], &[], 2), None);
+        assert_eq!(
+            summary(&["a: no se oye voz".into()], &[], 2).as_deref(),
+            Some("Subtítulos por IA: 1 de 2 sin generar (a: no se oye voz)")
+        );
+        assert_eq!(
+            summary(&["a: x".into()], &["b: y".into()], 2).as_deref(),
+            Some("Subtítulos por IA: 1 de 2 sin generar (a: x) · Hablantes sin separar (b: y)")
+        );
+    }
 
     #[test]
     fn picks_language_for_whisper() {

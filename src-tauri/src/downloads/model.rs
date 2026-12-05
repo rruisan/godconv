@@ -50,6 +50,13 @@ pub struct MediaDownloadOptions {
     /// `fast`, `balanced` o `precise`. Solo aplica si `sub_source` no es `download`.
     #[serde(default = "default_transcribe_quality")]
     pub transcribe_quality: String,
+    /// Cómo se marca quién habla en lo que genera Whisper: `off`, `label` (`[Hablante 1] …` al
+    /// cambiar de voz) o `dash` (guion de diálogo).
+    #[serde(default = "default_speaker_marks")]
+    pub speaker_marks: String,
+    /// `auto` o cuántas personas hablan (`2`, `3`…). Saberlo afina mucho la separación.
+    #[serde(default = "default_speaker_count")]
+    pub speaker_count: String,
 }
 
 fn default_sub_source() -> String {
@@ -58,6 +65,14 @@ fn default_sub_source() -> String {
 
 fn default_transcribe_quality() -> String {
     "precise".into()
+}
+
+fn default_speaker_marks() -> String {
+    "off".into()
+}
+
+fn default_speaker_count() -> String {
+    "auto".into()
 }
 
 fn default_sub_langs() -> String {
@@ -102,6 +117,8 @@ impl Default for MediaDownloadOptions {
             sponsorblock: false,
             sub_source: default_sub_source(),
             transcribe_quality: default_transcribe_quality(),
+            speaker_marks: default_speaker_marks(),
+            speaker_count: default_speaker_count(),
         }
     }
 }

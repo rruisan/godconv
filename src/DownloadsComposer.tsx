@@ -21,9 +21,13 @@ import {
   MEDIA_QUALITY_OPTIONS,
   MEDIA_SUBTITLE_FILE_OPTIONS,
   TRANSCRIBE_QUALITY_OPTIONS,
+  SPEAKER_COUNT_OPTIONS,
+  SPEAKER_MARK_OPTIONS,
   SUB_LANGUAGES,
   TORRENT_AUDIO_EXTRACT_OPTIONS,
   TORRENT_SUB_EXTRACT_OPTIONS,
+  asSpeakerCount,
+  asSpeakerMarks,
   asTranscribeQuality,
   detectAddKind,
   encodeSubLangs,
@@ -317,6 +321,7 @@ function MediaOptionsPanel({
   };
 
   const subMode: MediaSubtitles = !isVideo && media.subtitles === "embed" ? "srt" : media.subtitles;
+  const speakerMarks = asSpeakerMarks(media.speakerMarks);
   const restoreSubs = !isVideo && lastSubMode.current === "embed" ? "srt" : lastSubMode.current;
 
   return (
@@ -439,6 +444,7 @@ function MediaOptionsPanel({
           {media.subSource !== "download" ? (
             <span className="mt-1 block text-[11px] leading-snug text-faint">
               Whisper local · descarga 1,3 GB la primera vez
+              {speakerMarks !== "off" ? " (+57 MB para separar hablantes)" : ""}
             </span>
           ) : null}
         </Field>
@@ -467,6 +473,39 @@ function MediaOptionsPanel({
                 )?.detail
               }
             </p>
+          </Field>
+        ) : null}
+        {media.subSource !== "download" ? (
+          <Field label="Hablantes">
+            <Segmented
+              value={speakerMarks}
+              onChange={(next) => onMedia({ ...media, speakerMarks: next })}
+              options={SPEAKER_MARK_OPTIONS.map((item) => ({
+                value: item.value,
+                label: item.label,
+                title: item.title,
+              }))}
+            />
+            {speakerMarks !== "off" ? (
+              <>
+                <select
+                  value={asSpeakerCount(media.speakerCount)}
+                  onChange={(e) => onMedia({ ...media, speakerCount: asSpeakerCount(e.target.value) })}
+                  className={`${selectClass} w-full`}
+                  title="Si sabes cuántas personas hablan, la separación acierta mucho más"
+                >
+                  {SPEAKER_COUNT_OPTIONS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] leading-snug text-faint">
+                  {SPEAKER_MARK_OPTIONS.find((item) => item.value === speakerMarks)?.detail}
+                  {media.subSource === "fallback" ? " Solo en los subtítulos que genera la IA." : ""}
+                </p>
+              </>
+            ) : null}
           </Field>
         ) : null}
       </OptionSection>

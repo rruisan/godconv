@@ -9,6 +9,8 @@ import type {
   MediaSubtitles,
   MediaType,
   TranscribeQuality,
+  SpeakerCount,
+  SpeakerMarks,
   Quality,
   TorrentAudioExtract,
   TorrentDownloadOptions,
@@ -59,6 +61,8 @@ export const DEFAULT_MEDIA_OPTIONS: MediaDownloadOptions = {
   autoSubs: true,
   subSource: "download",
   transcribeQuality: "precise",
+  speakerMarks: "off",
+  speakerCount: "auto",
   audioQuality: "0",
   playlist: false,
   embedThumbnail: false,
@@ -137,6 +141,43 @@ export const TRANSCRIBE_QUALITY_OPTIONS: {
     detail:
       "Mira más formas de oír cada frase. Aguanta mejor el ruido, la música de fondo y las frases difíciles.",
   },
+];
+
+export const SPEAKER_MARK_OPTIONS: {
+  value: SpeakerMarks;
+  label: string;
+  /** Al pasar por encima de la opción. */
+  title: string;
+  /** Ejemplo y alcance de la opción elegida, debajo del selector. */
+  detail: string;
+}[] = [
+  {
+    value: "off",
+    label: "No",
+    title: "Subtítulos sin indicar quién habla",
+    detail: "",
+  },
+  {
+    value: "label",
+    label: "Etiquetas",
+    title: "[Hablante 1] delante de la frase cada vez que cambia la voz",
+    detail: "«[Hablante 1] Hola.» cada vez que cambia la voz. Los nombres no se saben: se numeran por orden de aparición.",
+  },
+  {
+    value: "dash",
+    label: "Guiones",
+    title: "Guion de diálogo, como en el subtitulado profesional",
+    detail: "Dos frases cortas seguidas de voces distintas comparten subtítulo, cada una con su guion. Las demás van sin marca.",
+  },
+];
+
+export const SPEAKER_COUNT_OPTIONS: { value: SpeakerCount; label: string }[] = [
+  { value: "auto", label: "Automático" },
+  { value: "2", label: "2 personas" },
+  { value: "3", label: "3 personas" },
+  { value: "4", label: "4 personas" },
+  { value: "5", label: "5 personas" },
+  { value: "6", label: "6 personas" },
 ];
 
 export const MEDIA_SUBTITLE_FILE_OPTIONS: { value: MediaSubtitles; label: string }[] = [
@@ -330,7 +371,10 @@ export function mediaSubtitlesLabel(opts: MediaDownloadOptions | null | undefine
   const base = `Subs ${where} (${subLangsLabel(opts.subLangs)})`;
   if (opts.subSource !== "local" && opts.subSource !== "fallback") return base;
   const quality = transcribeQualityLabel(opts.transcribeQuality).toLowerCase();
-  return opts.subSource === "fallback" ? `${base} · IA ${quality} si faltan` : `${base} · IA ${quality}`;
+  const voices = asSpeakerMarks(opts.speakerMarks) === "off" ? "" : " con hablantes";
+  return opts.subSource === "fallback"
+    ? `${base} · IA ${quality}${voices} si faltan`
+    : `${base} · IA ${quality}${voices}`;
 }
 
 export function mediaOptionsSummary(opts: MediaDownloadOptions | null | undefined) {
@@ -362,6 +406,8 @@ export function normalizeMediaOptions(raw: Partial<MediaDownloadOptions>): Media
     autoSubs: raw.autoSubs == null ? true : Boolean(raw.autoSubs),
     subSource: raw.subSource === "fallback" || raw.subSource === "local" ? raw.subSource : "download",
     transcribeQuality: asTranscribeQuality(raw.transcribeQuality),
+    speakerMarks: asSpeakerMarks(raw.speakerMarks),
+    speakerCount: asSpeakerCount(raw.speakerCount),
     audioQuality: asMediaAudioQuality(raw.audioQuality),
     playlist: Boolean(raw.playlist),
     embedThumbnail: Boolean(raw.embedThumbnail),
@@ -480,6 +526,14 @@ export function asMediaAudioQuality(value: unknown): MediaAudioQuality {
 
 export function asTranscribeQuality(value: unknown): TranscribeQuality {
   return TRANSCRIBE_QUALITY_OPTIONS.some((item) => item.value === value) ? (value as TranscribeQuality) : "precise";
+}
+
+export function asSpeakerMarks(value: unknown): SpeakerMarks {
+  return SPEAKER_MARK_OPTIONS.some((item) => item.value === value) ? (value as SpeakerMarks) : "off";
+}
+
+export function asSpeakerCount(value: unknown): SpeakerCount {
+  return SPEAKER_COUNT_OPTIONS.some((item) => item.value === value) ? (value as SpeakerCount) : "auto";
 }
 
 export function asQuality(value: unknown): Quality {

@@ -17,7 +17,7 @@ src/
 ├── ocr/                 OCR de subtítulos PGS con Windows y sus paquetes de idioma (`ocr/packs`).
 ├── archives/            Descompresión segura (zip, tar.*, 7z, RAR…), un archivo por formato.
 ├── tracks/              Extracción de pistas de audio/subtítulos de vídeos.
-├── transcribe/          Voz a subtítulos en local (whisper.cpp, GPU CUDA): instalación bajo demanda y ejecución.
+├── transcribe/          Voz a subtítulos en local (whisper.cpp, GPU CUDA) y separación de hablantes (sherpa-onnx, CPU): instalación bajo demanda y ejecución.
 ├── convert/             Pestaña de conversión: cola de trabajos locales y su progreso.
 └── downloads/           Pestaña de descargas.
     ├── torrent/         librqbit: sesión, alta con vista previa, consultas, disposición en disco.

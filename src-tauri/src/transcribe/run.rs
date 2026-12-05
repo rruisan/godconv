@@ -1,36 +1,61 @@
-//! Un vídeo o audio → subtítulos `.srt`: ffmpeg extrae el audio y whisper-cli lo transcribe.
+//! Un vídeo o audio → subtítulos: ffmpeg extrae el audio, whisper-cli lo transcribe y, si se
+//! pide, sherpa-onnx separa las voces.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::AppHandle;
-use tauri_plugin_shell::process::{CommandChild, CommandEvent};
-use tauri_plugin_shell::ShellExt;
+use tauri_plugin_shell::process::CommandChild;
 
+use super::diarize::diarize;
 use super::layout::Layout;
+use super::process::{run_tool, useful_error, Tool};
+use super::speakers::{mark_speakers, Speakers};
+use super::words::{parse_segments, whisper_text};
+use crate::formats::subtitles::{parse_text, Cue};
 use crate::infra::ffmpeg::run_ffmpeg_watch;
 
 /// La GPU (y su VRAM) es de una transcripción cada vez.
 static RUN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-pub struct Transcript {
-    pub srt: String,
-    /// Idioma detectado por Whisper (`es`, `en`…), si lo ha dicho.
-    pub language: Option<String>,
+/// Parte del progreso de un archivo que se lleva Whisper cuando también se separan voces. En
+/// GPU los dos pasos tardan del mismo orden; el tiempo restante se corrige solo al avanzar.
+const SPEECH_SHARE: f32 = 0.6;
+
+pub struct Request<'a> {
+    /// Código de dos letras o `auto`.
+    pub language: &'a str,
+    /// `fast`, `balanced` o `precise`.
+    pub quality: &'a str,
+    /// Separar y marcar las voces. Requiere [`super::ensure_speakers_installed`].
+    pub speakers: Option<Speakers>,
 }
 
-/// `language`: código de dos letras o `auto`. `quality`: `fast`, `balanced` o `precise`.
-/// `None` = no se oyó voz.
-/// El proceso se registra en `child_slot` para que pausar/borrar pueda matarlo.
-pub async fn transcribe_to_srt(
+/// En qué paso va la transcripción de un archivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Speech,
+    Speakers,
+}
+
+pub struct Transcript {
+    pub cues: Vec<Cue>,
+    /// Idioma detectado por Whisper (`es`, `en`…), si lo ha dicho.
+    pub language: Option<String>,
+    /// Algo que no salió pero no impide usar los subtítulos (p. ej. no se separaron las voces).
+    pub note: Option<String>,
+}
+
+/// `None` = no se oyó voz. `on_progress(paso, fracción 0..1 del archivo entero)`.
+/// El proceso en marcha se registra en `child_slot` para que pausar/borrar pueda matarlo.
+pub async fn transcribe(
     app: &AppHandle,
     media: &Path,
-    language: &str,
-    quality: &str,
+    request: &Request<'_>,
     cancelled: &AtomicBool,
     child_slot: &Arc<Mutex<Option<CommandChild>>>,
-    mut on_progress: impl FnMut(f32),
+    mut on_progress: impl FnMut(Phase, f32),
 ) -> Result<Option<Transcript>, String> {
     let layout = Layout::of(app);
     if !layout.is_installed() {
@@ -51,8 +76,7 @@ pub async fn transcribe_to_srt(
         &layout,
         &tmp,
         media,
-        language,
-        quality,
+        request,
         cancelled,
         child_slot,
         &mut on_progress,
@@ -68,11 +92,10 @@ async fn run_in(
     layout: &Layout,
     tmp: &Path,
     media: &Path,
-    language: &str,
-    quality: &str,
+    request: &Request<'_>,
     cancelled: &AtomicBool,
     child_slot: &Arc<Mutex<Option<CommandChild>>>,
-    on_progress: &mut impl FnMut(f32),
+    on_progress: &mut impl FnMut(Phase, f32),
 ) -> Result<Option<Transcript>, String> {
     let wav = tmp.join("audio.wav");
     let ffmpeg_args = [
@@ -99,15 +122,95 @@ async fn run_in(
         return Err("Cancelado".into());
     }
 
+    let speech_share = if request.speakers.is_some() {
+        SPEECH_SHARE
+    } else {
+        1.0
+    };
     let out_base = tmp.join("out");
-    let decode = decode_for(quality);
-    let args = [
+    let detected = run_whisper(
+        app,
+        layout,
+        &wav,
+        &out_base,
+        request,
+        cancelled,
+        child_slot,
+        &mut |fraction| on_progress(Phase::Speech, fraction * speech_share),
+    )
+    .await?;
+
+    let raw = std::fs::read(out_base.with_extension("srt"))
+        .map_err(|e| format!("Whisper no dejó los subtítulos: {e}"))?;
+    let srt = whisper_text(&raw);
+    if !srt.contains("-->") {
+        return Ok(None);
+    }
+    let mut cues = parse_text(&srt, "srt")?;
+    let language =
+        detected.or_else(|| (request.language != "auto").then(|| request.language.into()));
+
+    let mut note = None;
+    let mut last_phase = Phase::Speech;
+    if let Some(speakers) = request.speakers {
+        last_phase = Phase::Speakers;
+        let marked = separate_speakers(
+            app,
+            layout,
+            &wav,
+            &out_base.with_extension("json"),
+            speakers,
+            request.quality,
+            language.as_deref().unwrap_or(""),
+            cancelled,
+            child_slot,
+            &mut |fraction| {
+                on_progress(
+                    Phase::Speakers,
+                    speech_share + fraction * (1.0 - speech_share),
+                )
+            },
+        )
+        .await;
+        match marked {
+            Ok(Some(marked)) => cues = marked,
+            Ok(None) => {}
+            Err(_) if cancelled.load(Ordering::SeqCst) => return Err("Cancelado".into()),
+            Err(err) => {
+                tracing::warn!(error = %err, "subtítulos sin separar hablantes");
+                note = Some(err);
+            }
+        }
+    }
+    on_progress(last_phase, 1.0);
+    Ok(Some(Transcript {
+        cues,
+        language,
+        note,
+    }))
+}
+
+/// Deja `out_base.srt` (y `out_base.json` con tiempos por token si se separan voces).
+/// Devuelve el idioma detectado, si Whisper lo dijo.
+#[allow(clippy::too_many_arguments)]
+async fn run_whisper(
+    app: &AppHandle,
+    layout: &Layout,
+    wav: &Path,
+    out_base: &Path,
+    request: &Request<'_>,
+    cancelled: &AtomicBool,
+    child_slot: &Arc<Mutex<Option<CommandChild>>>,
+    on_progress: &mut impl FnMut(f32),
+) -> Result<Option<String>, String> {
+    let decode = decode_for(request.quality);
+    let mut args = [
         "-m",
         &layout.model().to_string_lossy(),
         "-f",
         &wav.to_string_lossy(),
         "-l",
-        language,
+        request.language,
         "-bs",
         decode.beam,
         "-bo",
@@ -122,81 +225,79 @@ async fn run_in(
     ]
     .map(String::from)
     .to_vec();
-    crate::infra::log::process_start("whisper-cli", &args);
-    let (mut rx, child) = app
-        .shell()
-        .command(layout.exe())
-        .current_dir(layout.engine_dir())
-        .args(args)
-        .spawn()
-        .map_err(|e| format!("No se pudo ejecutar whisper-cli: {e}"))?;
-    if let Ok(mut slot) = child_slot.lock() {
-        *slot = Some(child);
+    if request.speakers.is_some() {
+        // Mismo resultado, más los tiempos de cada token para partir frases por voz.
+        args.push("-ojf".into());
     }
 
     let mut detected = None;
-    let mut tail = String::new();
-    let mut exit = None;
-    while let Some(event) = rx.recv().await {
-        if cancelled.load(Ordering::SeqCst) {
-            break;
-        }
-        match event {
-            CommandEvent::Stdout(bytes) | CommandEvent::Stderr(bytes) => {
-                let chunk = String::from_utf8_lossy(&bytes);
-                for line in chunk.lines() {
-                    crate::infra::log::process_line("whisper-cli", line);
-                    if let Some(percent) = parse_progress(line) {
-                        on_progress(percent / 100.0);
-                    } else if let Some(lang) = parse_detected_language(line) {
-                        detected = Some(lang);
-                    } else if !line.trim().is_empty() {
-                        tail.push_str(line.trim());
-                        tail.push('\n');
-                        if tail.len() > 8_000 {
-                            let cut = tail.len() - 4_000;
-                            let cut = (cut..tail.len())
-                                .find(|i| tail.is_char_boundary(*i))
-                                .unwrap_or(0);
-                            tail.drain(..cut);
-                        }
-                    }
-                }
+    let exit = run_tool(
+        app,
+        Tool {
+            name: "whisper-cli",
+            exe: &layout.exe(),
+            cwd: &layout.engine_dir(),
+            args,
+            low_priority: false,
+        },
+        cancelled,
+        child_slot,
+        |_, line| {
+            if let Some(percent) = parse_progress(line) {
+                on_progress(percent / 100.0);
+                true
+            } else if let Some(lang) = parse_detected_language(line) {
+                detected = Some(lang);
+                true
+            } else {
+                false
             }
-            CommandEvent::Terminated(payload) => {
-                exit = payload.code;
-                crate::infra::log::process_end("whisper-cli", exit);
-                break;
-            }
-            CommandEvent::Error(err) => {
-                crate::infra::log::process_end("whisper-cli", None);
-                return Err(err);
-            }
-            _ => {}
-        }
+        },
+    )
+    .await?;
+    if exit.code != Some(0) {
+        let line = useful_error(
+            &exit.tail,
+            &["error", "failed", "cuda"],
+            "whisper-cli terminó sin dar detalles",
+        );
+        return Err(format!("Fallo al transcribir: {line}"));
     }
-    if let Ok(mut slot) = child_slot.lock() {
-        slot.take();
-    }
-    if cancelled.load(Ordering::SeqCst) {
-        if exit.is_none() {
-            crate::infra::log::process_end("whisper-cli", None);
-        }
-        return Err("Cancelado".into());
-    }
-    if exit != Some(0) {
-        return Err(whisper_error(&tail));
-    }
+    Ok(detected)
+}
 
-    let srt = std::fs::read_to_string(out_base.with_extension("srt")).unwrap_or_default();
-    if !srt.contains("-->") {
-        return Ok(None);
+/// `Ok(None)`: solo se oye una voz y no hay nada que marcar.
+#[allow(clippy::too_many_arguments)]
+async fn separate_speakers(
+    app: &AppHandle,
+    layout: &Layout,
+    wav: &Path,
+    json: &Path,
+    speakers: Speakers,
+    quality: &str,
+    language: &str,
+    cancelled: &AtomicBool,
+    child_slot: &Arc<Mutex<Option<CommandChild>>>,
+    on_progress: &mut impl FnMut(f32),
+) -> Result<Option<Vec<Cue>>, String> {
+    if !layout.has_diarizer() {
+        return Err("El separador de hablantes no está instalado.".into());
     }
-    on_progress(1.0);
-    Ok(Some(Transcript {
-        srt,
-        language: detected,
-    }))
+    let raw =
+        std::fs::read(json).map_err(|e| format!("Whisper no dejó los tiempos por palabra: {e}"))?;
+    let segments = parse_segments(&raw)?;
+    let turns = diarize(
+        app,
+        layout,
+        wav,
+        speakers.count,
+        quality,
+        cancelled,
+        child_slot,
+        on_progress,
+    )
+    .await?;
+    Ok(mark_speakers(&segments, &turns, speakers, language))
 }
 
 struct Decode {
@@ -236,19 +337,6 @@ fn parse_detected_language(line: &str) -> Option<String> {
     let code = rest.split_whitespace().next()?;
     (code.len() >= 2 && code.chars().all(|c| c.is_ascii_alphabetic()))
         .then(|| code.to_ascii_lowercase())
-}
-
-fn whisper_error(tail: &str) -> String {
-    let line = tail
-        .lines()
-        .rev()
-        .find(|l| {
-            let lower = l.to_ascii_lowercase();
-            lower.contains("error") || lower.contains("failed") || lower.contains("cuda")
-        })
-        .or_else(|| tail.lines().last())
-        .unwrap_or("whisper-cli terminó sin dar detalles");
-    format!("Fallo al transcribir: {line}")
 }
 
 #[cfg(test)]

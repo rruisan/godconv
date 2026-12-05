@@ -98,6 +98,10 @@ export type MediaAudioQuality = "0" | "320K" | "192K" | "128K";
 export type MediaSubSource = "download" | "fallback" | "local";
 /** Qué tan a fondo busca Whisper cada frase: más calidad, más lenta. */
 export type TranscribeQuality = "fast" | "balanced" | "precise";
+/** Cómo se marca quién habla en los subtítulos que genera la IA. */
+export type SpeakerMarks = "off" | "label" | "dash";
+/** Cuántas personas hablan, o `auto` para que lo decida la IA. */
+export type SpeakerCount = "auto" | "2" | "3" | "4" | "5" | "6";
 export type MediaSubtitles = "none" | "embed" | "srt" | "vtt" | "ass" | "original";
 export type TorrentFileFilter = "all" | "video" | "audio";
 export type TorrentAudioExtract = "none" | "original" | (typeof AUDIO_FORMATS)[number];
@@ -114,6 +118,10 @@ export interface MediaDownloadOptions {
   subSource: MediaSubSource;
   /** Solo se usa si el origen es `fallback` o `local`. */
   transcribeQuality: TranscribeQuality;
+  /** Solo se usa si el origen es `fallback` o `local`. */
+  speakerMarks: SpeakerMarks;
+  /** Solo se usa si `speakerMarks` no es `off`. */
+  speakerCount: SpeakerCount;
   audioQuality: MediaAudioQuality;
   playlist: boolean;
   embedThumbnail: boolean;
