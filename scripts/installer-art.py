@@ -21,7 +21,6 @@ BG_TOP = (24, 24, 27)  # zinc-900, el fondo del logo
 BG_BOTTOM = (12, 12, 14)
 AMBER = (245, 158, 11)
 TEXT = (250, 250, 250)
-MUTED = (161, 161, 170)  # zinc-400
 
 
 def font(name: str, size: int) -> ImageFont.FreeTypeFont:
@@ -58,11 +57,8 @@ def sidebar() -> Image.Image:
 
     draw = ImageDraw.Draw(img)
     centered_text(draw, w, 140, "GodConv", font("seguisb.ttf", 22), TEXT)
-    small = font("segoeui.ttf", 11)
-    centered_text(draw, w, 174, "Descarga y convierte", small, MUTED)
-    centered_text(draw, w, 189, "en local", small, MUTED)
-
-    draw.line((62, 220, 102, 220), fill=AMBER, width=2)
+    # Sin lema: la misma imagen sirve para el instalador en inglés y en español.
+    draw.line((62, 180, 102, 180), fill=AMBER, width=2)
     return img
 
 
