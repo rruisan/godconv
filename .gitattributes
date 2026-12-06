@@ -1,0 +1,2 @@
+# Los hooks de git los ejecuta sh: sin CRLF.
+.githooks/* text eol=lf
