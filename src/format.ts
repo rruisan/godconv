@@ -1,3 +1,5 @@
+import { msg } from "./i18n";
+
 export function formatBytes(bytes: number, digits = 1) {
   const n = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
   if (n < 1024) return `${Math.round(n)} B`;
@@ -31,7 +33,7 @@ export function formatClock(seconds: number) {
 
 export function formatEta(seconds: number) {
   const s = Math.max(0, Math.round(seconds));
-  if (s <= 0) return "casi listo";
+  if (s <= 0) return msg().format.almostDone;
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
   const h = Math.floor(s / 3600);

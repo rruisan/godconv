@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
 import { isSampleFile, isSubtitleFile, mediaOptionsSummary, torrentExtractSummary } from "./downloadOptions";
 import {
-  STATUS_LABEL,
+  statusLabel,
   displayStatus,
   itemKindLabel,
   magnetFor,
@@ -13,6 +13,8 @@ import {
   statusTone,
 } from "./downloadItems";
 import { formatBytes, formatEta, formatSpeed } from "./format";
+import { useI18n } from "./i18n";
+import type { Messages } from "./i18n/es";
 import { IconCopy, IconFolder, IconX } from "./icons";
 import { FieldLabel, Tabs, buttonClass, selectClass } from "./ui";
 import type {
@@ -52,6 +54,7 @@ interface Props {
 
 export function DownloadDetails(props: Props) {
   const { item, tab, onTab, onClose, selectionCount } = props;
+  const { t } = useI18n();
   const active = tab;
   const pickedFiles = item.files.filter((file) => file.included).length;
 
@@ -62,23 +65,23 @@ export function DownloadDetails(props: Props) {
           value={active}
           onChange={onTab}
           options={[
-            { value: "general", label: "General" },
+            { value: "general", label: t.downloads.details.general },
             {
               value: "files",
-              label: `Archivos${item.files.length ? ` (${item.kind === "torrent" ? `${pickedFiles}/` : ""}${item.files.length})` : ""}`,
+              label: `${t.downloads.fields.files}${item.files.length ? ` (${item.kind === "torrent" ? `${pickedFiles}/` : ""}${item.files.length})` : ""}`,
             },
-            { value: "tracks" as const, label: "Pistas" },
+            { value: "tracks" as const, label: t.downloads.fields.tracks },
           ]}
         />
         <p className="flex min-w-0 flex-1 items-center gap-2 text-xs text-mute" title={item.name}>
           <span className="truncate">{item.name}</span>
-          {selectionCount > 1 ? <span className="shrink-0 text-faint">· {selectionCount} seleccionadas</span> : null}
+          {selectionCount > 1 ? <span className="shrink-0 text-faint">· {t.downloads.selected(selectionCount)}</span> : null}
         </p>
         <button
           type="button"
           onClick={onClose}
-          title="Ocultar el panel de detalles"
-          aria-label="Ocultar el panel de detalles"
+          title={t.downloads.hideDetails}
+          aria-label={t.downloads.hideDetails}
           className={`${buttonClass("ghost")} w-7 self-center px-0`}
         >
           <IconX className="h-3.5 w-3.5" />
@@ -103,6 +106,9 @@ function Stat({ label, children, tone }: { label: string; children: ReactNode; t
 }
 
 function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
+  const { t } = useI18n();
+  const f = t.downloads.fields;
+  const d = t.downloads.details;
   const ratio = shareRatio(item);
   const pct = shownPercent(item);
   const isTorrent = item.kind === "torrent";
@@ -113,40 +119,40 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
         <Callout tone={item.status === "done" || item.status === "seeding" ? "info" : "error"}>{item.error}</Callout>
       ) : null}
       <div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
-        <Stat label="Estado" tone={statusTone(displayStatus(item))}>
-          {STATUS_LABEL[displayStatus(item)] ?? item.status}
+        <Stat label={f.status} tone={statusTone(displayStatus(item))}>
+          {statusLabel(displayStatus(item))}
         </Stat>
-        <Stat label="Progreso">{pct >= 100 ? "100%" : `${pct.toFixed(1)}%`}</Stat>
-        <Stat label="Tamaño">{item.totalBytes > 0 ? formatBytes(item.totalBytes) : "—"}</Stat>
-        <Stat label="Descargado">
+        <Stat label={f.progress}>{pct >= 100 ? "100%" : `${pct.toFixed(1)}%`}</Stat>
+        <Stat label={f.size}>{item.totalBytes > 0 ? formatBytes(item.totalBytes) : "—"}</Stat>
+        <Stat label={f.downloaded}>
           {formatBytes(item.downloadedBytes)}
           {item.totalBytes > 0 && remainingBytes(item) > 0 ? (
-            <span className="text-faint"> · faltan {formatBytes(remainingBytes(item))}</span>
+            <span className="text-faint"> · {d.left(formatBytes(remainingBytes(item)))}</span>
           ) : null}
         </Stat>
-        <Stat label="Bajada">{item.downSpeed > 0 ? formatSpeed(item.downSpeed) : "—"}</Stat>
+        <Stat label={f.down}>{item.downSpeed > 0 ? formatSpeed(item.downSpeed) : "—"}</Stat>
         {isTorrent ? (
-          <Stat label="Subida">{item.upSpeed > 0 ? formatSpeed(item.upSpeed) : "—"}</Stat>
+          <Stat label={f.up}>{item.upSpeed > 0 ? formatSpeed(item.upSpeed) : "—"}</Stat>
         ) : (
-          <Stat label="Origen">{itemKindLabel(item)}</Stat>
+          <Stat label={f.source}>{itemKindLabel(item)}</Stat>
         )}
-        <Stat label="Tiempo restante">
+        <Stat label={f.timeLeft}>
           {(item.status === "downloading" || item.status === "transcribing") && item.etaSecs != null ? formatEta(item.etaSecs) : "—"}
         </Stat>
         {isTorrent ? (
-          <Stat label="Pares">
+          <Stat label={f.peers}>
             {item.peersLive ?? 0}
             <span className="text-faint">
-              {(item.peersConnecting ?? 0) > 0 ? ` · ${item.peersConnecting} conectando` : ""} · {item.peersSeen ?? 0} vistos
+              {(item.peersConnecting ?? 0) > 0 ? ` · ${d.connecting(item.peersConnecting ?? 0)}` : ""} · {d.seen(item.peersSeen ?? 0)}
             </span>
           </Stat>
         ) : (
-          <Stat label="Formato">{mediaOptionsSummary(item.mediaOptions)}</Stat>
+          <Stat label={f.format}>{mediaOptionsSummary(item.mediaOptions)}</Stat>
         )}
         {isTorrent ? (
           <>
-            <Stat label="Subido">{formatBytes(item.uploadedBytes)}</Stat>
-            <Stat label="Ratio" tone={ratio != null && ratio >= 1 ? "text-ok" : undefined}>
+            <Stat label={f.uploaded}>{formatBytes(item.uploadedBytes)}</Stat>
+            <Stat label={f.ratio} tone={ratio != null && ratio >= 1 ? "text-ok" : undefined}>
               {ratio == null ? "—" : Number.isFinite(ratio) ? ratio.toFixed(2) : "∞"}
             </Stat>
           </>
@@ -154,38 +160,40 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
       </div>
       {isTorrent ? (
         <div className="min-w-0">
-          <FieldLabel>Pistas</FieldLabel>
-          <p className="text-xs text-ink">{torrentExtractSummary(item) ?? "No extraer"}</p>
+          <FieldLabel>{f.tracks}</FieldLabel>
+          <p className="text-xs text-ink">{torrentExtractSummary(item) ?? d.noExtract}</p>
         </div>
       ) : null}
       {isTorrent ? <ExtractMessages item={item} onInstallOcr={onInstallOcr} /> : null}
       <IntegritySection key={item.id} item={item} />
       <div className="flex flex-col gap-1 border-t border-line pt-3">
-        <DetailLine label="Carpeta" value={item.outputDir}>
+        <DetailLine label={f.folder} value={item.outputDir}>
           <button
             type="button"
             onClick={() => onOpenFolder(item)}
             className={buttonClass("ghost")}
           >
-            <IconFolder className="h-3.5 w-3.5" /> Abrir
+            <IconFolder className="h-3.5 w-3.5" /> {d.open}
           </button>
         </DetailLine>
-        <DetailLine label={isTorrent ? "Magnet" : "Enlace"} value={origin}>
+        <DetailLine label={isTorrent ? f.magnet : f.link} value={origin}>
           <button
             type="button"
-            onClick={() => onCopy(origin, isTorrent ? "Magnet" : "Enlace")}
+            onClick={() => onCopy(origin, isTorrent ? f.magnet : f.link)}
             className={buttonClass("ghost")}
           >
-            <IconCopy className="h-3.5 w-3.5" /> Copiar
+            <IconCopy className="h-3.5 w-3.5" /> {d.copy}
           </button>
         </DetailLine>
-        {isTorrent && item.infoHash ? <DetailLine label="Infohash" value={item.infoHash} /> : null}
+        {isTorrent && item.infoHash ? <DetailLine label={f.infohash} value={item.infoHash} /> : null}
       </div>
     </div>
   );
 }
 
 function ExtractMessages({ item, onInstallOcr }: { item: DownloadItem; onInstallOcr: Props["onInstallOcr"] }) {
+  const { t } = useI18n();
+  const d = t.downloads.details;
   const notes = item.extractNotes ?? [];
   const error = item.extractStatus === "error" || item.extractStatus === "done" ? item.extractError : null;
   const waiting = item.extractStatus === "needs_ocr" ? (item.extractOcrOffer ?? []) : [];
@@ -200,11 +208,11 @@ function ExtractMessages({ item, onInstallOcr }: { item: DownloadItem; onInstall
           tone="info"
           action={
             <button type="button" onClick={() => onInstallOcr(item, waiting, true)} className={buttonClass("primary")}>
-              Decidir…
+              {d.decide}
             </button>
           }
         >
-          Para pasar los subtítulos a texto falta el OCR de {langs(waiting)}. La extracción espera a que decidas.
+          {d.ocrMissing(langs(waiting))}
         </Callout>
       ) : null}
       {error ? (
@@ -216,7 +224,7 @@ function ExtractMessages({ item, onInstallOcr }: { item: DownloadItem; onInstall
           action={
             suggest.length > 0 ? (
               <button type="button" onClick={() => onInstallOcr(item, suggest, false)} className={buttonClass("secondary")}>
-                Instalar OCR de {langs(suggest)} y volver a extraer
+                {d.installOcr(langs(suggest))}
               </button>
             ) : null
           }
@@ -245,27 +253,30 @@ function DetailLine({ label, value, children }: { label: string; value: string; 
 }
 
 function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
+  const { t } = useI18n();
+  const f = t.downloads.fields;
+  const d = t.downloads.details;
   const isTorrent = item.kind === "torrent";
   if (item.files.length === 0) {
     return (
-      <p className="text-xs text-faint">{isTorrent ? "Resolviendo metadatos…" : "Aún no hay fichero de salida."}</p>
+      <p className="text-xs text-faint">{isTorrent ? d.resolvingMetadata : d.noOutputYet}</p>
     );
   }
   return (
     <div className="flex flex-col gap-2">
       {isTorrent ? (
         <div className="-ml-2 flex flex-wrap items-center gap-0.5">
-          <span className="ml-2 mr-1 text-[11px] text-mute">Marcar:</span>
+          <span className="ml-2 mr-1 text-[11px] text-mute">{d.mark}</span>
           {(
             [
-              ["Todos", "all", false],
-              ["Sólo vídeo", "video", true],
-              ["Sólo audio", "audio", false],
-              ["Sin samples", "all", true],
+              [d.markAll, "all", false],
+              [d.onlyVideo, "video", true],
+              [d.onlyAudio, "audio", false],
+              [d.noSamples, "all", true],
             ] as const
           ).map(([label, filter, skip]) => (
             <button
-              key={label}
+              key={`${filter}-${skip}`}
               type="button"
               onClick={() => onApplyFiles(item, filter, skip)}
               className={buttonClass("ghost")}
@@ -284,9 +295,9 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
         </colgroup>
         <thead>
           <tr className="text-[11px] text-mute">
-            <th className="border-b border-line pb-1 text-left font-medium">Archivo</th>
-            <th className="border-b border-line pb-1 text-right font-medium">Tamaño</th>
-            {isTorrent ? <th className="border-b border-line pb-1 pl-3 text-left font-medium">Progreso</th> : null}
+            <th className="border-b border-line pb-1 text-left font-medium">{f.file}</th>
+            <th className="border-b border-line pb-1 text-right font-medium">{f.size}</th>
+            {isTorrent ? <th className="border-b border-line pb-1 pl-3 text-left font-medium">{f.progress}</th> : null}
             <th className="border-b border-line pb-1" />
           </tr>
         </thead>
@@ -339,9 +350,9 @@ function FilesTab({ item, onToggleFile, onApplyFiles, onReveal }: Props) {
                     type="button"
                     onClick={() => onReveal(item, file)}
                     className={`${buttonClass("ghost")} h-6`}
-                    title="Mostrar en la carpeta"
+                    title={d.showInFolder}
                   >
-                    Mostrar
+                    {t.common.show}
                   </button>
                 </td>
               </tr>
@@ -413,7 +424,12 @@ function containerLabel(name: string) {
   return VIDEO_EXT[ext] ?? AUDIO_EXT[ext] ?? SUB_EXT[ext] ?? ext.toUpperCase();
 }
 
+/** Aviso bajo el selector de archivo: mientras se leen las pistas, si no hay o un error del backend. */
+type TracksNote = { kind: "reading" } | { kind: "empty" } | { kind: "error"; text: string };
+
 function TracksTab({ item }: { item: DownloadItem }) {
+  const { t } = useI18n();
+  const d = t.downloads.details;
   const files = useMemo(
     () => item.files.filter((file) => fileKind(file.name) != null && !isSampleFile(file.name)),
     [item.files],
@@ -422,7 +438,7 @@ function TracksTab({ item }: { item: DownloadItem }) {
   const file = files.find((entry) => entry.index === picked) ?? files.find((entry) => entry.included) ?? files[0] ?? null;
   const fileKey = file ? `${item.id}:${file.index}:${file.name}` : "";
   const [streams, setStreams] = useState<MediaStreamInfo[] | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<TracksNote | null>(null);
 
   useEffect(() => {
     if (!file || !containerNeedsProbe(file.name)) {
@@ -432,11 +448,7 @@ function TracksTab({ item }: { item: DownloadItem }) {
     }
     let alive = true;
     setStreams(null);
-    setNote(
-      item.kind === "torrent"
-        ? "Leyendo las pistas de dentro del archivo. Si el inicio aún no está bajado, se pide solo ese trozo."
-        : "Leyendo las pistas de dentro del archivo…",
-    );
+    setNote({ kind: "reading" });
     void (async () => {
       try {
         const segments = file.name.split(/[\\/]+/).filter(Boolean);
@@ -449,11 +461,11 @@ function TracksTab({ item }: { item: DownloadItem }) {
         });
         if (!alive) return;
         setStreams(next);
-        setNote(next.length === 0 ? "Este archivo no trae pistas de vídeo, audio ni subtítulos." : null);
+        setNote(next.length === 0 ? { kind: "empty" } : null);
       } catch (err) {
         if (!alive) return;
         setStreams([]);
-        setNote(String(err));
+        setNote({ kind: "error", text: String(err) });
       }
     })();
     return () => {
@@ -464,13 +476,21 @@ function TracksTab({ item }: { item: DownloadItem }) {
   }, [fileKey, item.outputDir, item.kind, item.engineId]);
 
   if (item.files.length === 0) {
-    return <p className="text-xs text-faint">Resolviendo la lista de archivos…</p>;
+    return <p className="text-xs text-faint">{d.resolvingFiles}</p>;
   }
   if (!file) {
-    return <p className="text-xs text-faint">No hay vídeo, audio ni subtítulos en esta descarga.</p>;
+    return <p className="text-xs text-faint">{d.noMedia}</p>;
   }
 
-  const sections = trackSections(file, streams);
+  const sections = trackSections(file, streams, t);
+  const noteText =
+    note?.kind === "reading"
+      ? item.kind === "torrent"
+        ? d.readingTorrent
+        : d.reading
+      : note?.kind === "empty"
+        ? d.noTracks
+        : (note?.text ?? null);
 
   return (
     <div className="flex min-h-0 flex-col gap-2">
@@ -479,7 +499,7 @@ function TracksTab({ item }: { item: DownloadItem }) {
           value={file.index}
           onChange={(event) => setPicked(Number(event.target.value))}
           className={`${selectClass} max-w-lg`}
-          title="Archivo del que ver las pistas"
+          title={d.pickFile}
         >
           {files.map((entry) => (
             <option key={entry.index} value={entry.index}>
@@ -492,7 +512,7 @@ function TracksTab({ item }: { item: DownloadItem }) {
           {file.name.split(/[\\/]+/).pop()}
         </p>
       )}
-      {note ? <p className="text-[11px] leading-snug text-faint">{note}</p> : null}
+      {noteText ? <p className="text-[11px] leading-snug text-faint">{noteText}</p> : null}
       {containerNeedsProbe(file.name) && streams == null ? null : (
       <div className="grid gap-3 sm:grid-cols-3">
         {sections.map((section) => (
@@ -502,7 +522,7 @@ function TracksTab({ item }: { item: DownloadItem }) {
               {section.lines.length > 0 ? ` · ${section.lines.length}` : ""}
             </FieldLabel>
             {section.lines.length === 0 ? (
-              <p className="mt-1 text-[11px] text-faint">Ninguna</p>
+              <p className="mt-1 text-[11px] text-faint">{d.none}</p>
             ) : (
               <ul className="mt-1 space-y-1">
                 {section.lines.map((line, index) => (
@@ -522,11 +542,14 @@ function TracksTab({ item }: { item: DownloadItem }) {
 }
 
 function ExtractedFiles({ item }: { item: DownloadItem }) {
+  const { t } = useI18n();
   const files = item.extractedFiles ?? [];
   if (item.kind !== "torrent" || files.length === 0) return null;
   return (
     <div className="min-w-0 border-t border-line pt-3">
-      <FieldLabel>Extraídas · {files.length}</FieldLabel>
+      <FieldLabel>
+        {t.downloads.details.extracted} · {files.length}
+      </FieldLabel>
       <ul className="mt-1 space-y-0.5">
         {files.map((path) => (
           <li key={path} className="truncate font-mono text-[11px] text-mute" title={path}>
@@ -543,18 +566,19 @@ function containerNeedsProbe(name: string) {
   return ext in VIDEO_EXT || ext === "mka" || ext === "m4a" || ext === "mp4";
 }
 
-function trackSections(file: DownloadFile, streams: MediaStreamInfo[] | null) {
+function trackSections(file: DownloadFile, streams: MediaStreamInfo[] | null, t: Messages) {
+  const d = t.downloads.details;
   const sections: { kind: SourceKind; label: string; lines: string[] }[] = [
-    { kind: "video", label: "Vídeo", lines: [] },
-    { kind: "audio", label: "Audio", lines: [] },
-    { kind: "subtitle", label: "Subtítulos", lines: [] },
+    { kind: "video", label: d.video, lines: [] },
+    { kind: "audio", label: d.audio, lines: [] },
+    { kind: "subtitle", label: d.subtitles, lines: [] },
   ];
   if (containerNeedsProbe(file.name)) {
     if (!streams) return sections;
     for (const stream of streams) {
       if (stream.attachedPic) continue;
       const section = sections.find((entry) => entry.kind === stream.kind);
-      if (section) section.lines.push(streamLine(stream));
+      if (section) section.lines.push(streamLine(stream, t));
     }
     return sections;
   }
@@ -564,14 +588,14 @@ function trackSections(file: DownloadFile, streams: MediaStreamInfo[] | null) {
   return sections;
 }
 
-function streamLine(stream: MediaStreamInfo) {
+function streamLine(stream: MediaStreamInfo, t: Messages) {
   const bits: string[] = [codecLabel(stream.codec)];
   if (stream.kind === "video" && stream.width && stream.height) bits.push(`${stream.width}×${stream.height}`);
   if (stream.kind === "video" && stream.profile) bits.push(stream.profile);
-  const lang = languageLabel(stream.language);
+  const lang = languageLabel(stream.language, t);
   if (lang) bits.push(lang);
   if (stream.kind === "audio") {
-    const channels = channelLabel(stream);
+    const channels = channelLabel(stream, t);
     if (channels) bits.push(channels);
   }
   if (stream.title) bits.push(stream.title);
@@ -602,34 +626,38 @@ function codecLabel(codec: string) {
   return known[codec] ?? codec.replace(/_/g, " ").toUpperCase();
 }
 
-function languageLabel(code?: string | null) {
+/** Códigos de idioma que traen los contenedores, a la clave del catálogo. */
+const LANGUAGE_CODES: Record<string, keyof Messages["downloads"]["details"]["languages"]> = {
+  spa: "spa",
+  es: "spa",
+  eng: "eng",
+  en: "eng",
+  fra: "fra",
+  fre: "fra",
+  deu: "deu",
+  ger: "deu",
+  ita: "ita",
+  por: "por",
+  jpn: "jpn",
+  cat: "cat",
+};
+
+function languageLabel(code: string | null | undefined, t: Messages) {
   if (!code) return null;
   const key = code.trim().toLowerCase();
   if (!key || key === "und" || key === "unk") return null;
-  const known: Record<string, string> = {
-    spa: "Español",
-    es: "Español",
-    eng: "Inglés",
-    en: "Inglés",
-    fra: "Francés",
-    fre: "Francés",
-    deu: "Alemán",
-    ger: "Alemán",
-    ita: "Italiano",
-    por: "Portugués",
-    jpn: "Japonés",
-    cat: "Catalán",
-  };
-  return known[key] ?? code.toUpperCase();
+  const known = LANGUAGE_CODES[key];
+  return known ? t.downloads.details.languages[known] : code.toUpperCase();
 }
 
-function channelLabel(stream: MediaStreamInfo) {
+function channelLabel(stream: MediaStreamInfo, t: Messages) {
+  const d = t.downloads.details;
   const raw = stream.channelLayout?.replace(/\(.*?\)/g, "").trim();
-  if (raw === "mono") return "mono";
-  if (raw === "stereo") return "estéreo";
+  if (raw === "mono") return d.mono;
+  if (raw === "stereo") return d.stereo;
   if (raw) return raw;
-  if (stream.channels === 1) return "mono";
-  if (stream.channels === 2) return "estéreo";
+  if (stream.channels === 1) return d.mono;
+  if (stream.channels === 2) return d.stereo;
   if (stream.channels === 6) return "5.1";
   if (stream.channels === 8) return "7.1";
   return null;

@@ -19,7 +19,8 @@ import { DownloadsTable, useDownloadColumns } from "./DownloadsTable";
 import { OcrInstallDialog } from "./OcrInstallDialog";
 import { TorrentAddDialog } from "./TorrentAddDialog";
 import {
-  STATUS_FILTERS,
+  STATUS_FILTER_IDS,
+  statusFilters,
   canExtract,
   canPause,
   canResume,
@@ -47,6 +48,7 @@ import {
   wantsExtract,
 } from "./downloadOptions";
 import { formatSpeed } from "./format";
+import { useI18n } from "./i18n";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -129,6 +131,8 @@ function isTransientTorrentError(err: string | null) {
 }
 
 export function DownloadsView({ active }: Props) {
+  const { t } = useI18n();
+  const tv = t.downloads.view;
   const [snapshot, setSnapshot] = useState<DownloadsSnapshot | null>(null);
   const [mode, setMode] = useState<DownloadAddKind>(() => readStoredMode());
   const [source, setSource] = useState("");
@@ -149,7 +153,7 @@ export function DownloadsView({ active }: Props) {
   const [statusFilter, setStatusFilter] = usePersistentState<StatusFilter>(
     "godconv-dl-status-filter",
     "all",
-    (raw) => (STATUS_FILTERS.some((entry) => entry.id === raw) ? (raw as StatusFilter) : "all"),
+    (raw) => (STATUS_FILTER_IDS.some((id) => id === raw) ? (raw as StatusFilter) : "all"),
   );
   const [search, setSearch] = useState("");
   const [detailsOpen, setDetailsOpen] = usePersistentState("godconv-dl-details-open", true, (raw) => raw !== false);
@@ -235,9 +239,7 @@ export function DownloadsView({ active }: Props) {
       const trimmed = raw.trim();
       if (!trimmed) {
         setError(
-          mode === "torrent"
-            ? "Pega un magnet o elige un archivo .torrent."
-            : "Pega un enlace de vídeo.",
+          mode === "torrent" ? tv.pasteTorrent : tv.pasteLink,
         );
         return;
       }
@@ -246,9 +248,7 @@ export function DownloadsView({ active }: Props) {
       if (detected && detected !== kind) {
         setMode(detected);
         setNotice(
-          detected === "media"
-            ? "Es un enlace de vídeo: he cambiado a YouTube y webs. Revisa las opciones y pulsa Descargar."
-            : "Es un torrent: he cambiado a Torrent. Pulsa Añadir para elegir los archivos.",
+          detected === "media" ? tv.switchedToMedia : tv.switchedToTorrent,
         );
         setSource(trimmed);
         setError(null);
@@ -262,11 +262,7 @@ export function DownloadsView({ active }: Props) {
         if (pickerOpen.current) {
           pickerQueue.current.push(trimmedSource);
           setPickerQueued(pickerQueue.current.length);
-          setNotice(
-            pickerQueue.current.length === 1
-              ? "Hay otro torrent en el selector. Este espera en cola."
-              : `${pickerQueue.current.length} torrents esperan en el selector.`,
-          );
+          setNotice(tv.pickerQueued(pickerQueue.current.length));
           return;
         }
         pickerOpen.current = true;
@@ -291,7 +287,7 @@ export function DownloadsView({ active }: Props) {
         selectOnly(item);
         setKindFilter((prev) => (prev === "all" || prev === item.kind ? prev : "all"));
         setStatusFilter("all");
-        setNotice(`Añadido de ${mediaHostLabel(item.source)} · ${mediaOptionsSummary(mediaOpts)}.`);
+        setNotice(tv.added(mediaHostLabel(item.source), mediaOptionsSummary(mediaOpts)));
         await refresh();
       } catch (err) {
         setError(String(err));
@@ -299,7 +295,7 @@ export function DownloadsView({ active }: Props) {
         setBusy(false);
       }
     },
-    [mediaOpts, mode, refresh, selectOnly, setKindFilter, setStatusFilter, snapshot?.session.downloadDir],
+    [mediaOpts, mode, refresh, selectOnly, setKindFilter, setStatusFilter, snapshot?.session.downloadDir, tv],
   );
 
   useEffect(() => {
@@ -313,7 +309,7 @@ export function DownloadsView({ active }: Props) {
         setDragging(false);
         const torrents = event.payload.paths.filter(isTorrentPath);
         if (torrents.length === 0) {
-          setError("Arrastra un archivo .torrent o pega un enlace.");
+          setError(tv.dropTorrent);
           return;
         }
         setMode("torrent");
@@ -328,13 +324,13 @@ export function DownloadsView({ active }: Props) {
       unlisten?.();
       setDragging(false);
     };
-  }, [active, addSource]);
+  }, [active, addSource, tv]);
 
   const browseTorrent = async () => {
     const selected = await open({
       multiple: true,
-      title: "Elegir archivos .torrent",
-      filters: [{ name: "Torrent", extensions: ["torrent"] }],
+      title: tv.chooseTorrents,
+      filters: [{ name: t.downloadStatus.torrent, extensions: ["torrent"] }],
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -343,7 +339,7 @@ export function DownloadsView({ active }: Props) {
   };
 
   const browseFolder = async () => {
-    const selected = await open({ directory: true, title: "Carpeta de descargas" });
+    const selected = await open({ directory: true, title: tv.downloadsFolder });
     if (typeof selected !== "string" || !selected) return;
     try {
       await invoke("downloads_set_dir", { dir: selected });
@@ -369,7 +365,7 @@ export function DownloadsView({ active }: Props) {
   );
   const statusCounts = useMemo(() => {
     const counts = {} as Record<StatusFilter, number>;
-    for (const entry of STATUS_FILTERS) counts[entry.id] = kindItems.filter((item) => matchesStatus(item, entry.id)).length;
+    for (const entry of statusFilters()) counts[entry.id] = kindItems.filter((item) => matchesStatus(item, entry.id)).length;
     return counts;
   }, [kindItems]);
   const visibleItems = useMemo(() => {
@@ -433,7 +429,7 @@ export function DownloadsView({ active }: Props) {
     if (!prompt?.waiting) return;
     try {
       await invoke("downloads_ocr_decline", { capabilities: prompt.offers.map((offer) => offer.capability) });
-      setNotice("Se sigue sin instalar: esos subtítulos saldrán con OCR aproximado o como imagen (.sup).");
+      setNotice(tv.ocrDeclined);
       await refresh();
     } catch (err) {
       setError(String(err));
@@ -462,7 +458,7 @@ export function DownloadsView({ active }: Props) {
       void (async () => {
         const ids = selectTorrentFiles(item.files, entry.fileFilter, entry.skipSamples, entry.includeSidecarSubs);
         if (ids.length === 0) {
-          setError("El filtro no dejó ningún archivo. Marca alguno a mano y reanuda.");
+          setError(tv.filterLeftNothing);
           return;
         }
         const needsChange = item.files.some(
@@ -487,7 +483,7 @@ export function DownloadsView({ active }: Props) {
       })();
     }
     pendingFilters.current = still;
-  }, [items, refresh]);
+  }, [items, refresh, tv]);
 
   const runAction = async (action: "start" | "pause" | "forget" | "delete", targets: DownloadItem[]) => {
     if (targets.length === 0) return;
@@ -528,7 +524,7 @@ export function DownloadsView({ active }: Props) {
       .filter((file) => (file.index === index ? included : file.included))
       .map((file) => file.index);
     if (next.length === 0) {
-      setError("Deja al menos un archivo marcado.");
+      setError(tv.keepOneFile);
       return;
     }
     setError(null);
@@ -548,7 +544,7 @@ export function DownloadsView({ active }: Props) {
       wantsExtract(item.extractSubtitles) || wantsExtract(torrentOpts.extractSubtitles),
     );
     if (ids.length === 0) {
-      setError("Ese filtro no deja ningún archivo.");
+      setError(tv.filterLeavesNothing);
       return;
     }
     setError(null);
@@ -562,7 +558,7 @@ export function DownloadsView({ active }: Props) {
 
   const extractTracks = async (item: DownloadItem, choice: ExtractChoice) => {
     if (!wantsExtract(choice.extractAudio) && !wantsExtract(choice.extractSubtitles)) {
-      setError("Elige si quieres el audio, los subtítulos o los dos, y en qué formato.");
+      setError(tv.chooseExtract);
       return;
     }
     setError(null);
@@ -573,7 +569,7 @@ export function DownloadsView({ active }: Props) {
         extractSubtitles: choice.extractSubtitles,
         extractAudioQuality: choice.extractAudioQuality,
       });
-      setNotice("Sacando el audio y los subtítulos a archivos sueltos, aparte del vídeo…");
+      setNotice(tv.extracting);
       await refresh();
     } catch (err) {
       setError(String(err));
@@ -604,9 +600,7 @@ export function DownloadsView({ active }: Props) {
       selectOnly(ready[0]!);
       setDetailsOpen(true);
       setDetailsTab("tracks");
-      setNotice(
-        "Esto saca el audio y los subtítulos del vídeo a archivos sueltos, para tenerlos aparte. Elige el formato y pulsa Sacar ahora.",
-      );
+      setNotice(tv.extractHint);
       return;
     }
     ready.forEach(extractWithSaved);
@@ -633,7 +627,7 @@ export function DownloadsView({ active }: Props) {
     const selected = await open({
       directory: true,
       defaultPath: item.outputDir,
-      title: "Carpeta donde están ahora los archivos",
+      title: tv.locateTitle,
     });
     if (typeof selected !== "string" || !selected) return;
     try {
@@ -641,9 +635,9 @@ export function DownloadsView({ active }: Props) {
         id: item.engineId,
         dir: selected,
       });
-      if (result.missing === 0) setNotice(`Archivos recuperados (${result.moved}). Ya puedes reanudar el torrent.`);
-      else if (result.moved > 0) setNotice(`Recuperados ${result.moved}; aún faltan ${result.missing}.`);
-      else setError("No encontré en esa carpeta ningún archivo que falte (mismo nombre y tamaño).");
+      if (result.missing === 0) setNotice(tv.recovered(result.moved));
+      else if (result.moved > 0) setNotice(tv.partlyRecovered(result.moved, result.missing));
+      else setError(tv.nothingFound);
       await refresh();
     } catch (err) {
       setError(String(err));
@@ -656,7 +650,7 @@ export function DownloadsView({ active }: Props) {
   const copyText = async (text: string, what: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setNotice(`${what} copiado al portapapeles.`);
+      setNotice(tv.copied(what));
     } catch (err) {
       setError(String(err));
     }
@@ -679,18 +673,18 @@ export function DownloadsView({ active }: Props) {
     const targets = selectedSet.has(item.id) ? selectedItems : [item];
     const many = targets.length > 1;
     const entries: MenuEntry[] = [];
-    if (many) entries.push({ kind: "header", label: `${targets.length} seleccionadas` });
+    if (many) entries.push({ kind: "header", label: t.downloads.selected(targets.length) });
     entries.push(
       {
         kind: "item",
-        label: "Reanudar",
+        label: tv.resume,
         icon: <IconPlay className="h-3.5 w-3.5" />,
         disabled: !targets.some(canResume),
         onSelect: () => void runAction("start", targets.filter(canResume)),
       },
       {
         kind: "item",
-        label: "Pausar",
+        label: tv.pause,
         icon: <IconPause className="h-3.5 w-3.5" />,
         disabled: !targets.some(canPause),
         onSelect: () => void runAction("pause", targets.filter(canPause)),
@@ -698,25 +692,25 @@ export function DownloadsView({ active }: Props) {
       { kind: "separator" },
       {
         kind: "item",
-        label: "Abrir carpeta",
+        label: tv.openFolder,
         icon: <IconFolder className="h-3.5 w-3.5" />,
         onSelect: () => openFolder(item),
       },
       {
         kind: "item",
-        label: item.kind === "torrent" ? "Copiar magnet" : "Copiar enlace",
+        label: item.kind === "torrent" ? tv.copyMagnet : tv.copyLink,
         icon: <IconCopy className="h-3.5 w-3.5" />,
         onSelect: () =>
           void copyText(
             targets.map((entry) => (entry.kind === "torrent" ? magnetFor(entry) : entry.source)).join("\n"),
-            item.kind === "torrent" ? "Magnet" : "Enlace",
+            item.kind === "torrent" ? t.downloads.fields.magnet : t.downloads.fields.link,
           ),
       },
       ...(isMissing(item)
         ? [
             {
               kind: "item" as const,
-              label: "Buscar archivos…",
+              label: tv.findFilesMenu,
               icon: <IconFolder className="h-3.5 w-3.5" />,
               onSelect: () => void locateFiles(item),
             },
@@ -724,8 +718,8 @@ export function DownloadsView({ active }: Props) {
         : []),
       {
         kind: "item",
-        label: "Copiar nombre",
-        onSelect: () => void copyText(targets.map((entry) => entry.name).join("\n"), "Nombre"),
+        label: tv.copyName,
+        onSelect: () => void copyText(targets.map((entry) => entry.name).join("\n"), t.downloads.fields.name),
       },
     );
     if (item.kind === "torrent") {
@@ -733,7 +727,7 @@ export function DownloadsView({ active }: Props) {
         { kind: "separator" },
         {
           kind: "item",
-          label: "Sacar audio y subtítulos",
+          label: tv.extractTracksMenu,
           icon: <IconTracks className="h-3.5 w-3.5" />,
           disabled: !targets.some(canExtract) || targets.every((entry) => entry.extractStatus === "extracting"),
           onSelect: () => askExtract(targets),
@@ -742,7 +736,7 @@ export function DownloadsView({ active }: Props) {
     }
     entries.push({
       kind: "item",
-      label: "Ver pistas originales",
+      label: tv.viewTracks,
       icon: <IconTracks className="h-3.5 w-3.5" />,
       onSelect: () => {
         selectOnly(item);
@@ -753,7 +747,7 @@ export function DownloadsView({ active }: Props) {
     const verifiable = targets.filter((entry) => entry.integrity && !integrityBusy(entry.integrity));
     entries.push({
       kind: "item",
-      label: many ? "Verificar integridad de todas" : "Verificar integridad",
+      label: many ? tv.verifyAll : tv.verify,
       icon: <IconShield className="h-3.5 w-3.5" />,
       disabled: verifiable.length === 0,
       onSelect: () => void verifyItems(verifiable),
@@ -762,7 +756,7 @@ export function DownloadsView({ active }: Props) {
       { kind: "separator" },
       {
         kind: "item",
-        label: "Quitar…",
+        label: tv.removeMenu,
         icon: <IconTrash className="h-3.5 w-3.5" />,
         danger: true,
         onSelect: () => confirmRemove(targets),
@@ -810,7 +804,7 @@ export function DownloadsView({ active }: Props) {
   const anyResumable = selectedItems.some(canResume);
   const anyPausable = selectedItems.some(canPause);
   const engineNotice =
-    session && !session.ready && !session.error ? "Arrancando motor BitTorrent…" : null;
+    session && !session.ready && !session.error ? tv.engineStarting : null;
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-canvas">
@@ -846,73 +840,69 @@ export function DownloadsView({ active }: Props) {
       <div className="@container flex h-10 shrink-0 items-center gap-0.5 border-b border-line bg-header px-2">
         <ToolButton
           icon={<IconPlay className="h-3.5 w-3.5" />}
-          label="Reanudar"
+          label={tv.resume}
           disabled={!anyResumable}
           onClick={() => void runAction("start", selectedItems.filter(canResume))}
         />
         <ToolButton
           icon={<IconPause className="h-3.5 w-3.5" />}
-          label="Pausar"
+          label={tv.pause}
           disabled={!anyPausable}
           onClick={() => void runAction("pause", selectedItems.filter(canPause))}
         />
         <Divider />
         <ToolButton
           icon={<IconFolder className="h-3.5 w-3.5" />}
-          label="Abrir carpeta"
+          label={tv.openFolder}
           disabled={!focused}
           onClick={() => focused && openFolder(focused)}
         />
         {focused && isMissing(focused) ? (
           <ToolButton
             icon={<IconFolder className="h-3.5 w-3.5" />}
-            label="Buscar archivos"
-            title="Indica la carpeta donde están ahora los archivos y se devuelven a su sitio, sin descargar nada."
+            label={tv.findFiles}
+            title={tv.findFilesTitle}
             onClick={() => void locateFiles(focused)}
           />
         ) : null}
         <ToolButton
           icon={<IconTracks className="h-3.5 w-3.5" />}
-          label="Sacar pistas"
-          title={
-            selectedItems.some(canExtract)
-              ? "Saca el audio y los subtítulos de cada vídeo ya descargado a archivos sueltos."
-              : "Cuando un torrent termine, aquí sacas su audio y sus subtítulos a archivos sueltos."
-          }
+          label={tv.extractTracks}
+          title={selectedItems.some(canExtract) ? tv.extractTracksReady : tv.extractTracksLater}
           disabled={!selectedItems.some(canExtract)}
           onClick={() => askExtract(selectedItems)}
         />
         <Divider />
         <ToolButton
           icon={<IconTrash className="h-3.5 w-3.5" />}
-          label="Quitar"
-          title="Quitar de la lista; te pregunta si también borrar los archivos del disco"
+          label={tv.remove}
+          title={tv.removeTitle}
           danger
           disabled={selectedItems.length === 0}
           onClick={() => confirmRemove(selectedItems)}
         />
         <div className="ml-auto flex items-center gap-1.5 pl-2">
           <Select
-            label="Estado"
-            title="Filtrar por estado"
+            label={tv.statusFilter}
+            title={tv.statusFilterTitle}
             value={statusFilter}
             onChange={setStatusFilter}
             highlight={statusFilter !== "all"}
-            options={STATUS_FILTERS.map((entry) => ({
+            options={statusFilters().map((entry) => ({
               value: entry.id,
               label: `${entry.label} (${statusCounts[entry.id]})`,
             }))}
           />
           <Select
-            label="Tipo"
-            title="Filtrar por tipo"
+            label={tv.kindFilter}
+            title={tv.kindFilterTitle}
             value={kindFilter}
             onChange={setKindFilter}
             highlight={kindFilter !== "all"}
             options={[
-              { value: "all", label: `Todo (${items.length})` },
-              { value: "media", label: `Web (${mediaCount})` },
-              { value: "torrent", label: `Torrent (${torrentCount})` },
+              { value: "all", label: `${tv.kindAll} (${items.length})` },
+              { value: "media", label: `${tv.kindWeb} (${mediaCount})` },
+              { value: "torrent", label: `${t.downloadStatus.torrent} (${torrentCount})` },
             ]}
           />
           <label className="relative flex items-center">
@@ -920,8 +910,8 @@ export function DownloadsView({ active }: Props) {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar"
-              aria-label="Buscar descargas"
+              placeholder={tv.search}
+              aria-label={tv.searchLabel}
               className="h-7 w-32 rounded-md border border-line-strong bg-field pl-7 pr-6 text-xs text-ink outline-none transition-[width] placeholder:text-faint focus:w-48 focus:border-accent @5xl:w-40"
             />
             {search ? (
@@ -929,7 +919,7 @@ export function DownloadsView({ active }: Props) {
                 type="button"
                 onClick={() => setSearch("")}
                 className="absolute right-1.5 text-faint hover:text-ink"
-                aria-label="Limpiar búsqueda"
+                aria-label={tv.clearSearch}
               >
                 <IconX className="h-3 w-3" />
               </button>
@@ -938,8 +928,8 @@ export function DownloadsView({ active }: Props) {
           <button
             type="button"
             onClick={openColumnsMenu}
-            title="Elegir columnas"
-            aria-label="Elegir columnas"
+            title={tv.chooseColumns}
+            aria-label={tv.chooseColumns}
             className={`${buttonClass("ghost")} w-7 px-0`}
           >
             <IconColumns className="h-3.5 w-3.5" />
@@ -963,13 +953,13 @@ export function DownloadsView({ active }: Props) {
           onDeleteKey={() => confirmRemove(selectedItems)}
           empty={
             items.length === 0 ? (
-              <EmptyState icon={<IconDownload className="h-6 w-6" />} title="Todavía no hay descargas">
-                Pega un enlace de YouTube o un magnet arriba, o arrastra un archivo .torrent a la ventana.
+              <EmptyState icon={<IconDownload className="h-6 w-6" />} title={tv.emptyTitle}>
+                {tv.emptyBody}
               </EmptyState>
             ) : (
               <EmptyState
                 icon={<IconSearch className="h-6 w-6" />}
-                title="Nada coincide con los filtros"
+                title={tv.noMatch}
                 action={
                   <button
                     type="button"
@@ -980,7 +970,7 @@ export function DownloadsView({ active }: Props) {
                       setSearch("");
                     }}
                   >
-                    Quitar filtros
+                    {tv.clearFilters}
                   </button>
                 }
               />
@@ -993,7 +983,7 @@ export function DownloadsView({ active }: Props) {
             <div
               role="separator"
               aria-orientation="horizontal"
-              aria-label="Cambiar el alto del panel de detalles"
+              aria-label={tv.resizeDetails}
               onPointerDown={startDetailsResize}
               className="-mt-1 h-2 shrink-0 cursor-row-resize"
             />
@@ -1017,7 +1007,7 @@ export function DownloadsView({ active }: Props) {
 
         {dragging ? (
           <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-canvas/90">
-            <p className="text-[13px] font-medium text-ink">Suelta los archivos .torrent para añadirlos</p>
+            <p className="text-[13px] font-medium text-ink">{tv.dropHint}</p>
           </div>
         ) : null}
       </div>
@@ -1025,17 +1015,17 @@ export function DownloadsView({ active }: Props) {
       <StatusBar>
         <span>
           {visibleItems.length === items.length
-            ? `${items.length} ${items.length === 1 ? "descarga" : "descargas"}`
-            : `${visibleItems.length} de ${items.length}`}
-          {selectedItems.length > 1 ? ` · ${selectedItems.length} seleccionadas` : ""}
-          {liveCount > 0 ? ` · ${liveCount} activas` : ""}
+            ? t.downloads.count(items.length)
+            : tv.ofTotal(visibleItems.length, items.length)}
+          {selectedItems.length > 1 ? ` · ${t.downloads.selected(selectedItems.length)}` : ""}
+          {liveCount > 0 ? ` · ${tv.active(liveCount)}` : ""}
         </span>
         {engineNotice ? <span className="text-accent-ink">{engineNotice}</span> : null}
-        <span className="ml-auto inline-flex items-center gap-1" title="Velocidad de bajada">
+        <span className="ml-auto inline-flex items-center gap-1" title={t.downloads.fields.downSpeed}>
           <IconArrowDown className="h-3 w-3" />
           {formatSpeed(Math.max(totalDown, session?.downSpeed ?? 0))}
         </span>
-        <span className="inline-flex items-center gap-1" title="Velocidad de subida">
+        <span className="inline-flex items-center gap-1" title={t.downloads.fields.upSpeed}>
           <IconArrowUp className="h-3 w-3" />
           {formatSpeed(Math.max(totalUp, session?.upSpeed ?? 0))}
         </span>
@@ -1046,10 +1036,10 @@ export function DownloadsView({ active }: Props) {
           className={`-mr-2 inline-flex h-5 items-center gap-1 rounded px-1.5 hover:bg-hover hover:text-ink ${
             detailsOpen ? "text-ink" : ""
           }`}
-          title={detailsOpen ? "Ocultar el panel de detalles" : "Mostrar el panel de detalles"}
+          title={detailsOpen ? t.downloads.hideDetails : t.downloads.showDetails}
         >
           <IconPanel className="h-3 w-3" />
-          Detalles
+          {tv.details}
         </button>
       </StatusBar>
 
@@ -1066,9 +1056,9 @@ export function DownloadsView({ active }: Props) {
         <Dialog labelledBy="remove-title" className="max-w-md">
           <DialogHeader
             id="remove-title"
-            title="Quitar de la lista"
+            title={tv.removeDialogTitle}
             subtitle={
-              removeTargets.length === 1 ? removeTargets[0]!.name : `${removeTargets.length} descargas`
+              removeTargets.length === 1 ? removeTargets[0]!.name : t.downloads.count(removeTargets.length)
             }
           />
           <div className="px-5 pb-5 text-[13px] leading-relaxed text-mute">
@@ -1081,25 +1071,23 @@ export function DownloadsView({ active }: Props) {
                 className="mt-1 accent-accent"
               />
               <span>
-                Borrar también los archivos del disco
+                {tv.deleteFiles}
                 <span className="mt-0.5 block text-xs text-faint">
-                  {removeDisk
-                    ? "Se borra la carpeta de esa descarga, con el vídeo o el audio, los subtítulos y las transcripciones. No se puede deshacer."
-                    : "Los archivos se quedan en el disco."}
+                  {removeDisk ? tv.deleteWarning : tv.keepFiles}
                 </span>
               </span>
             </label>
           </div>
           <DialogFooter>
             <button type="button" onClick={() => setRemoveTargets(null)} className={buttonClass("secondary", "md")}>
-              Cancelar
+              {t.common.cancel}
             </button>
             <button
               type="button"
               onClick={commitRemove}
               className={buttonClass("destructive", "md")}
             >
-              {removeDisk ? "Quitar y borrar" : "Quitar"}
+              {removeDisk ? tv.removeAndDelete : tv.remove}
             </button>
           </DialogFooter>
         </Dialog>
@@ -1122,11 +1110,7 @@ export function DownloadsView({ active }: Props) {
             selectOnly(item);
             setKindFilter((prev) => (prev === "all" || prev === "torrent" ? prev : "all"));
             setStatusFilter("all");
-            setNotice(
-              item.status === "paused"
-                ? `Torrent en pausa: ${item.name}.`
-                : `Descargando: ${item.name}.`,
-            );
+            setNotice(item.status === "paused" ? tv.torrentPaused(item.name) : tv.downloading(item.name));
             const next = pickerQueue.current.shift() ?? null;
             pickerOpen.current = next != null;
             setPickerQueued(pickerQueue.current.length);
@@ -1141,12 +1125,12 @@ export function DownloadsView({ active }: Props) {
           offers={ocrPrompt.offers}
           context={
             ocrPrompt.item
-              ? `En «${ocrPrompt.item.name}» algunos subtítulos salieron con OCR aproximado o como imagen.`
+              ? tv.ocrForItem(ocrPrompt.item.name)
               : ocrWaiting.names.length === 1
-                ? `Se están sacando los subtítulos de «${ocrWaiting.names[0]}».`
-                : `Se están sacando los subtítulos de ${ocrWaiting.names.length} descargas.`
+                ? tv.ocrForOne(ocrWaiting.names[0]!)
+                : tv.ocrForMany(ocrWaiting.names.length)
           }
-          declineLabel={ocrPrompt.waiting ? "Seguir sin instalar" : "Cancelar"}
+          declineLabel={ocrPrompt.waiting ? t.ocr.continueWithout : t.common.cancel}
           onDecline={() => (ocrPrompt.waiting ? void declineOcr() : closeOcrPrompt(false))}
           onDismiss={() => closeOcrPrompt(true)}
           onFinished={ocrFinished}

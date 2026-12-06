@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { selectTorrentFiles, torrentExtractSummary, wantsExtract } from "./downloadOptions";
 import { formatBytes } from "./format";
+import { locale, msg, useI18n } from "./i18n";
 import { IconFile, IconFolder } from "./icons";
 import { Dialog, DialogFooter, DialogHeader, buttonClass, fieldClass } from "./ui";
 import type { DownloadFile, DownloadItem, TorrentDownloadOptions } from "./types";
@@ -32,6 +33,8 @@ interface TreeNode {
 }
 
 export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose, onAdded }: Props) {
+  const { t, locale: lang } = useI18n();
+  const text = t.composer.dialog;
   const [phase, setPhase] = useState<PrepareStatus["phase"]>("resolving");
   const [error, setError] = useState<string | null>(null);
   const [item, setItem] = useState<DownloadItem | null>(null);
@@ -92,14 +95,14 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
                 setItem(next.item);
                 setOutputDir(next.item.outputDir || downloadDir);
                 setSelected(new Set(ids.length > 0 ? ids : next.item.files.map((file) => file.index)));
-                setExpanded(defaultExpanded(buildTree(next.item.files)));
+                setExpanded(defaultExpanded(buildTree(next.item.files, locale())));
                 setPhase("ready");
                 return;
               }
               if (next.phase === "error") {
                 stop();
                 setPhase("error");
-                setError(next.error ?? "No se pudo leer el torrent.");
+                setError(next.error ?? msg().composer.dialog.readError);
                 return;
               }
               if (next.phase === "cancelled") {
@@ -143,7 +146,7 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, saving]);
 
-  const tree = useMemo(() => buildTree(item?.files ?? []), [item]);
+  const tree = useMemo(() => buildTree(item?.files ?? [], lang), [item, lang]);
   const selectedBytes = useMemo(() => {
     if (!item) return 0;
     return item.files.reduce((sum, file) => (selected.has(file.index) ? sum + file.length : sum), 0);
@@ -166,14 +169,14 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
   };
 
   const browseDir = async () => {
-    const picked = await open({ directory: true, title: "Carpeta de destino", defaultPath: outputDir });
+    const picked = await open({ directory: true, title: text.pickFolder, defaultPath: outputDir });
     if (typeof picked === "string" && picked) setOutputDir(picked);
   };
 
   const commit = async () => {
     if (!token || !item) return;
     if (selected.size === 0) {
-      setError("Marca al menos un archivo.");
+      setError(text.markOne);
       return;
     }
     setSaving(true);
@@ -221,11 +224,11 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
     <Dialog labelledBy="torrent-add-title" className="h-[min(760px,100%)] max-w-5xl">
       <DialogHeader
         id="torrent-add-title"
-        title={item?.name || "Añadir torrent"}
+        title={item?.name || text.title}
         subtitle={
           <>
             {item ? item.infoHash : source}
-            {queued > 0 ? ` · ${queued} más en cola` : ""}
+            {queued > 0 ? text.moreQueued(queued) : ""}
           </>
         }
         onClose={finish}
@@ -235,9 +238,9 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
       {phase === "resolving" ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 border-t border-line px-8 text-center">
           <span className="h-6 w-6 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
-          <p className="text-[13px] font-medium text-ink">Leyendo el torrent…</p>
+          <p className="text-[13px] font-medium text-ink">{text.reading}</p>
           <p className="max-w-md text-xs leading-relaxed text-faint">
-            Si es un magnet, hay que pedir los metadatos a la red. Puede tardar hasta que aparezca algún par.
+            {text.readingHint}
           </p>
         </div>
       ) : null}
@@ -252,14 +255,14 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 pb-3">
             <label className="flex min-w-[280px] flex-1 items-center gap-2">
-              <span className="shrink-0 text-xs text-mute">Guardar en</span>
+              <span className="shrink-0 text-xs text-mute">{t.folder.saveIn}</span>
               <input
                 value={outputDir}
                 onChange={(event) => setOutputDir(event.target.value)}
                 className={`${fieldClass} h-8 min-w-0 flex-1 text-xs`}
               />
               <button type="button" onClick={() => void browseDir()} className={buttonClass("secondary")}>
-                Examinar…
+                {text.browse}
               </button>
             </label>
             <label className="flex items-center gap-2 text-xs text-ink">
@@ -269,23 +272,15 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
                 onChange={(event) => setStartNow(event.target.checked)}
                 className="accent-accent"
               />
-              Empezar al añadir
+              {text.startOnAdd}
             </label>
           </div>
 
           <div className="flex flex-wrap items-center gap-0.5 border-y border-line bg-header px-3 py-1">
-            <span className="ml-2 mr-1 text-[11px] text-mute">Marcar:</span>
-            {(
-              [
-                ["all", "Todos"],
-                ["none", "Ninguno"],
-                ["video", "Sólo vídeo"],
-                ["audio", "Sólo audio"],
-                ["nosample", "Sin samples"],
-              ] as const
-            ).map(([id, label]) => (
+            <span className="ml-2 mr-1 text-[11px] text-mute">{text.mark}</span>
+            {(["all", "none", "video", "audio", "nosample"] as const).map((id) => (
               <button key={id} type="button" onClick={() => applyPreset(id)} className={buttonClass("ghost")}>
-                {label}
+                {text.presets[id]}
               </button>
             ))}
           </div>
@@ -297,9 +292,9 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
                 indeterminate={selected.size > 0 && selected.size < item.files.length}
                 onChange={() => applyPreset(selected.size === item.files.length ? "none" : "all")}
               />
-              Nombre
+              {text.name}
             </span>
-            <span className="text-right">Tamaño</span>
+            <span className="text-right">{text.size}</span>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto bg-canvas px-3 py-1">
@@ -339,18 +334,18 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
           phase === "ready" && item ? (
             <>
               <p className="tabular-nums">
-                {selected.size} de {item.files.length} archivos · {formatBytes(selectedBytes)} de {formatBytes(totalBytes)}
+                {text.selection(selected.size, item.files.length, formatBytes(selectedBytes), formatBytes(totalBytes))}
               </p>
               {extractHint ? <p className="text-faint">{extractHint}</p> : null}
               {error ? <p className="text-danger">{error}</p> : null}
             </>
           ) : (
-            <p>{phase === "error" ? "No se ha añadido nada." : "Esperando la lista de archivos."}</p>
+            <p>{phase === "error" ? text.nothingAdded : text.waitingList}</p>
           )
         }
       >
         <button type="button" onClick={finish} disabled={saving} className={buttonClass("secondary", "md")}>
-          Cancelar
+          {t.common.cancel}
         </button>
         <button
           type="button"
@@ -358,7 +353,7 @@ export function TorrentAddDialog({ source, downloadDir, torrent, queued, onClose
           disabled={phase !== "ready" || saving || selected.size === 0}
           className={buttonClass("primary", "md")}
         >
-          {saving ? "Añadiendo…" : startNow ? "Descargar" : "Añadir en pausa"}
+          {saving ? text.adding : startNow ? text.download : text.addPaused}
         </button>
       </DialogFooter>
     </Dialog>
@@ -385,6 +380,7 @@ function TreeRow({
   const checked = indexes.length > 0 && picked === indexes.length;
   const indeterminate = picked > 0 && picked < indexes.length;
   const isDir = node.fileIndex == null;
+  const { t } = useI18n();
   const open = expanded.has(node.id);
 
   return (
@@ -399,7 +395,7 @@ function TreeRow({
               type="button"
               onClick={() => onToggleExpand(node.id)}
               className="w-4 shrink-0 text-center text-[10px] text-mute"
-              aria-label={open ? "Contraer" : "Expandir"}
+              aria-label={open ? t.composer.dialog.collapse : t.composer.dialog.expand}
             >
               {open ? "▼" : "▶"}
             </button>
@@ -461,7 +457,7 @@ function TriBox({
   );
 }
 
-function buildTree(files: DownloadFile[]): TreeNode[] {
+function buildTree(files: DownloadFile[], lang: string): TreeNode[] {
   const root: TreeNode[] = [];
   for (const file of files) {
     const parts = file.name.split(/[\\/]+/).filter(Boolean);
@@ -488,19 +484,19 @@ function buildTree(files: DownloadFile[]): TreeNode[] {
   const sum = (node: TreeNode): number => {
     if (node.fileIndex != null) return node.length;
     node.length = node.children.reduce((total, child) => total + sum(child), 0);
-    node.children.sort(compareNodes);
+    node.children.sort((a, b) => compareNodes(a, b, lang));
     return node.length;
   };
   for (const node of root) sum(node);
-  root.sort(compareNodes);
+  root.sort((a, b) => compareNodes(a, b, lang));
   return root;
 }
 
-function compareNodes(a: TreeNode, b: TreeNode) {
+function compareNodes(a: TreeNode, b: TreeNode, lang: string) {
   const aDir = a.fileIndex == null;
   const bDir = b.fileIndex == null;
   if (aDir !== bDir) return aDir ? -1 : 1;
-  return a.name.localeCompare(b.name, "es", { sensitivity: "base" });
+  return a.name.localeCompare(b.name, lang, { sensitivity: "base" });
 }
 
 function indexesOf(node: TreeNode): number[] {

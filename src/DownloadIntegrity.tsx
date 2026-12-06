@@ -9,40 +9,38 @@ import {
   verdictDot,
   verdictTone,
 } from "./integrity";
+import { locale, msg, useI18n } from "./i18n";
 import { IconChevronDown, IconShield } from "./icons";
 import { FieldLabel, PopupMenu, buttonClass, type MenuEntry } from "./ui";
 import type { DownloadIntegrity, DownloadItem, IntegrityDepth, PieceSummary } from "./types";
 
-const LEVELS: { value: IntegrityDepth; label: string }[] = [
-  { value: "quick", label: "Rápida · unos segundos" },
-  { value: "standard", label: "Normal · uno o dos minutos" },
-  { value: "thorough", label: "A fondo · lo más lento" },
-];
+const LEVELS: IntegrityDepth[] = ["quick", "standard", "thorough"];
 
 function checkedAgo(secs: number | null) {
   if (!secs) return null;
   const date = new Date(secs * 1000);
-  return date.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+  return date.toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" });
 }
 
 function PiecesLine({ pieces, isTorrent }: { pieces: PieceSummary; isTorrent: boolean }) {
+  const { t } = useI18n();
   if (!isTorrent || pieces.checked === 0) return null;
   const bad = pieces.bad;
   return (
     <div className="text-[11px] leading-snug">
       <span className={bad > 0 ? "text-danger" : "text-ok"}>
         {bad > 0
-          ? `${bad} de ${pieces.checked} piezas no coinciden con el torrent publicado`
-          : `Las ${pieces.checked} piezas coinciden con el torrent publicado`}
+          ? t.downloadIntegrity.piecesBad(bad, pieces.checked)
+          : t.downloadIntegrity.piecesOk(pieces.checked)}
       </span>
       {pieces.unverifiable > 0 ? (
-        <span className="text-faint"> · {pieces.unverifiable} sin comprobar (compartidas con archivos no elegidos)</span>
+        <span className="text-faint"> · {t.downloadIntegrity.unverifiable(pieces.unverifiable)}</span>
       ) : null}
       {pieces.badFiles.length > 0 ? (
         <ul className="mt-0.5 list-inside list-disc text-mute">
           {pieces.badFiles.slice(0, 6).map(([name, count]) => (
             <li key={name} className="truncate" title={name}>
-              {name.split("/").pop()} · {count} {count === 1 ? "pieza" : "piezas"}
+              {name.split("/").pop()} · {t.downloadIntegrity.pieces(count)}
             </li>
           ))}
         </ul>
@@ -67,6 +65,7 @@ export function IntegritySection({ item }: { item: DownloadItem }) {
   const integrity = item.integrity;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useI18n();
   if (!integrity) return null;
   const busy = integrityBusy(integrity);
   const isTorrent = item.kind === "torrent";
@@ -95,10 +94,10 @@ export function IntegritySection({ item }: { item: DownloadItem }) {
     setMenu({ x: rect.right - 230, y: rect.bottom + 4 });
   };
   const menuEntries: MenuEntry[] = [
-    { kind: "header", label: "Nivel de la comprobación" },
-    ...LEVELS.map<MenuEntry>(({ value, label }) => ({
+    { kind: "header", label: t.downloadIntegrity.levelHeader },
+    ...LEVELS.map<MenuEntry>((value) => ({
       kind: "item",
-      label,
+      label: msg().downloadIntegrity.levels[value],
       onSelect: () => void verify(value),
     })),
   ];
@@ -107,7 +106,7 @@ export function IntegritySection({ item }: { item: DownloadItem }) {
     <div className="flex flex-col gap-2 border-t border-line pt-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
-          <FieldLabel>Integridad</FieldLabel>
+          <FieldLabel>{t.downloadIntegrity.title}</FieldLabel>
           <p className={`flex items-center gap-1.5 text-xs ${tone}`}>
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -122,7 +121,7 @@ export function IntegritySection({ item }: { item: DownloadItem }) {
         </div>
         {busy ? (
           <button type="button" onClick={() => void cancel()} className={buttonClass("ghost")}>
-            Cancelar
+            {t.common.cancel}
           </button>
         ) : (
           <button
@@ -133,7 +132,7 @@ export function IntegritySection({ item }: { item: DownloadItem }) {
             className={buttonClass("secondary")}
           >
             <IconShield className="h-3.5 w-3.5" />
-            {integrity.status === "idle" ? "Verificar" : "Volver a verificar"}
+            {integrity.status === "idle" ? t.downloadIntegrity.verify : t.downloadIntegrity.verifyAgain}
             <IconChevronDown className="h-3 w-3 text-faint" />
           </button>
         )}
@@ -163,8 +162,8 @@ export function IntegritySection({ item }: { item: DownloadItem }) {
       {integrity.repairs > 0 ? (
         <p className="text-[11px] text-mute">
           {integrity.repairs === 1
-            ? "Se repararon piezas dañadas volviendo a bajarlas una vez."
-            : `Se intentó reparar ${integrity.repairs} veces volviendo a bajar las piezas dañadas.`}
+            ? t.downloadIntegrity.repairedOnce
+            : t.downloadIntegrity.repairedTimes(integrity.repairs)}
         </p>
       ) : null}
       {integrity.pieces ? <PiecesLine pieces={integrity.pieces} isTorrent={isTorrent} /> : null}
@@ -172,8 +171,8 @@ export function IntegritySection({ item }: { item: DownloadItem }) {
       {integrity.status === "idle" ? (
         <p className="text-[11px] leading-snug text-faint">
           {isTorrent
-            ? "Comprueba que cada pieza coincide con el torrent publicado (y repara las que no) y que cada vídeo, audio y subtítulo se reproduce entero sin saltos, trozos repetidos ni cortes."
-            : "Comprueba que cada vídeo, audio y subtítulo se reproduce entero sin saltos, trozos repetidos ni cortes."}
+            ? t.downloadIntegrity.explainTorrent
+            : t.downloadIntegrity.explain}
         </p>
       ) : null}
     </div>

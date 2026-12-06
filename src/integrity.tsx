@@ -1,33 +1,20 @@
 // Piezas compartidas para enseñar la verificación de integridad (descargas, conversiones
 // y verificación manual).
 import { useState } from "react";
+import { msg, useI18n } from "./i18n";
 import { IconChevronDown } from "./icons";
 import type { DownloadIntegrity, IntegrityDepth, IntegrityIssue, IntegrityReport, Verdict } from "./types";
 
-export const VERDICT_LABEL: Record<Verdict, string> = {
-  ok: "Sin problemas",
-  warning: "Con avisos",
-  damaged: "Dañado",
-  unreadable: "Ilegible",
-};
+export function verdictLabel(verdict: Verdict): string {
+  return msg().integrity.verdict[verdict];
+}
 
-export const DEPTH_OPTIONS: { value: IntegrityDepth; label: string; title: string }[] = [
-  {
-    value: "quick",
-    label: "Rápida",
-    title: "Contenedor y marcas de tiempo de todo el archivo, y decodifica muestras repartidas.",
-  },
-  {
-    value: "standard",
-    label: "Normal",
-    title: "Además decodifica el vídeo y el audio enteros (saltando lo que no afecta a otros fotogramas).",
-  },
-  {
-    value: "thorough",
-    label: "A fondo",
-    title: "Decodifica cada fotograma y comprueba los CRC del audio. La más lenta.",
-  },
-];
+const DEPTHS: IntegrityDepth[] = ["quick", "standard", "thorough"];
+
+/** Niveles de verificación con su nombre y explicación en el idioma activo. */
+export function depthOptions(): { value: IntegrityDepth; label: string; title: string }[] {
+  return DEPTHS.map((value) => ({ value, ...msg().integrity.depth[value] }));
+}
 
 export function verdictTone(verdict: Verdict | null | undefined) {
   if (verdict === "ok") return "text-ok";
@@ -60,15 +47,16 @@ export function clock(secs: number) {
 /** Texto corto del estado de la verificación de una descarga (tabla y detalles). */
 export function integrityStatusText(integrity: DownloadIntegrity | null | undefined): string | null {
   if (!integrity) return null;
+  const text = msg().integrity.status;
   switch (integrity.status) {
     case "idle":
-      return "Sin verificar";
+      return text.idle;
     case "pending":
-      return "Verificación en cola";
+      return text.pending;
     case "repairing":
-      return "Reparando piezas dañadas…";
+      return text.repairing;
     case "checking": {
-      const what = integrity.phase === "pieces" ? "Comprobando piezas" : "Verificando";
+      const what = integrity.phase === "pieces" ? text.checkingPieces : text.checking;
       const count =
         integrity.phase !== "pieces" && integrity.total && integrity.total > 1
           ? ` ${Math.min(integrity.current ?? 1, integrity.total)}/${integrity.total}`
@@ -77,9 +65,9 @@ export function integrityStatusText(integrity: DownloadIntegrity | null | undefi
       return `${what}${count}${pct}`;
     }
     case "error":
-      return "No se pudo verificar";
+      return text.error;
     case "done":
-      return integrity.verdict ? VERDICT_LABEL[integrity.verdict] : "Verificado";
+      return integrity.verdict ? verdictLabel(integrity.verdict) : text.verified;
     default:
       return integrity.status;
   }
@@ -115,6 +103,7 @@ function IssueRow({ issue }: { issue: IntegrityIssue }) {
 /** Un archivo verificado: veredicto, resumen y, al desplegar, cada problema con su momento. */
 export function ReportRow({ report, defaultOpen = false }: { report: IntegrityReport; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
+  const { t } = useI18n();
   const issues = [...report.issues].sort(
     (a, b) => (a.atSecs ?? Number.MAX_VALUE) - (b.atSecs ?? Number.MAX_VALUE),
   );
@@ -134,7 +123,7 @@ export function ReportRow({ report, defaultOpen = false }: { report: IntegrityRe
             {report.name}
           </span>
           <span className={`block text-[11px] leading-snug ${verdictTone(report.verdict)}`}>
-            {report.verdict === "ok" ? VERDICT_LABEL.ok : report.summary}
+            {report.verdict === "ok" ? t.integrity.verdict.ok : report.summary}
             {report.durationSecs ? <span className="text-faint"> · {clock(report.durationSecs)}</span> : null}
           </span>
         </span>

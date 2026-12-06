@@ -18,6 +18,10 @@ import type {
   TorrentSubExtract,
 } from "./types";
 import { AUDIO_FORMATS, SUB_FORMATS } from "./types";
+import { msg } from "./i18n";
+
+/** Textos de las opciones en el idioma activo; las etiquetas se leen al pintar (getters). */
+const text = () => msg().composer.options;
 
 export const MEDIA_OPTS_KEY = "godconv-media-opts";
 export const TORRENT_OPTS_KEY = "godconv-torrent-opts";
@@ -81,20 +85,39 @@ export const DEFAULT_TORRENT_OPTIONS: TorrentDownloadOptions = {
 };
 
 export const MEDIA_QUALITY_OPTIONS: { value: MediaQuality; label: string; hint: string }[] = [
-  { value: "best", label: "Mejor", hint: "La más alta que ofrezca la web" },
+  {
+    value: "best",
+    get label() {
+      return text().qualityBest;
+    },
+    get hint() {
+      return text().qualityBestHint;
+    },
+  },
   { value: "2160", label: "4K", hint: "2160p" },
   { value: "1440", label: "1440p", hint: "QHD" },
   { value: "1080", label: "1080p", hint: "Full HD" },
   { value: "720", label: "720p", hint: "HD" },
   { value: "480", label: "480p", hint: "SD" },
-  { value: "360", label: "360p", hint: "Baja" },
+  {
+    value: "360",
+    label: "360p",
+    get hint() {
+      return text().qualityLow;
+    },
+  },
 ];
 
 export const MEDIA_CONTAINER_OPTIONS: { value: MediaContainer; label: string }[] = [
   { value: "mp4", label: "MP4" },
   { value: "mkv", label: "MKV" },
   { value: "webm", label: "WebM" },
-  { value: "original", label: "Original" },
+  {
+    value: "original",
+    get label() {
+      return text().original;
+    },
+  },
 ];
 
 export const MEDIA_AUDIO_OPTIONS: { value: MediaAudioFormat; label: string }[] = [
@@ -107,7 +130,12 @@ export const MEDIA_AUDIO_OPTIONS: { value: MediaAudioFormat; label: string }[] =
 ];
 
 export const MEDIA_AUDIO_QUALITY_OPTIONS: { value: MediaAudioQuality; label: string }[] = [
-  { value: "0", label: "Máxima (VBR)" },
+  {
+    value: "0",
+    get label() {
+      return text().audioQualityMax;
+    },
+  },
   { value: "320K", label: "320 kbps" },
   { value: "192K", label: "192 kbps" },
   { value: "128K", label: "128 kbps" },
@@ -120,28 +148,18 @@ export const TRANSCRIBE_QUALITY_OPTIONS: {
   menu: string;
   /** Qué significa la opción elegida, debajo del desplegable. */
   detail: string;
-}[] = [
-  {
-    value: "fast",
-    label: "Rápida",
-    menu: "Rápida · varias veces más veloz",
-    detail:
-      "En voz clara el texto sale casi igual. Con ruido, música o acentos pierde más palabras.",
+}[] = (["fast", "balanced", "precise"] as const).map((value) => ({
+  value,
+  get label() {
+    return text().transcribe[value].label;
   },
-  {
-    value: "balanced",
-    label: "Equilibrada",
-    menu: "Equilibrada · un punto medio",
-    detail: "Notablemente más rápida que la precisa. En la práctica el texto cambia poco.",
+  get menu() {
+    return text().transcribe[value].menu;
   },
-  {
-    value: "precise",
-    label: "Precisa",
-    menu: "Precisa · la más lenta",
-    detail:
-      "Mira más formas de oír cada frase. Aguanta mejor el ruido, la música de fondo y las frases difíciles.",
+  get detail() {
+    return text().transcribe[value].detail;
   },
-];
+}));
 
 export const SPEAKER_MARK_OPTIONS: {
   value: SpeakerMarks;
@@ -150,53 +168,48 @@ export const SPEAKER_MARK_OPTIONS: {
   title: string;
   /** Ejemplo y alcance de la opción elegida, debajo del selector. */
   detail: string;
-}[] = [
-  {
-    value: "off",
-    label: "No",
-    title: "Subtítulos sin indicar quién habla",
-    detail: "",
+}[] = (["off", "label", "dash"] as const).map((value) => ({
+  value,
+  get label() {
+    return text().speakerMarks[value].label;
   },
-  {
-    value: "label",
-    label: "Etiquetas",
-    title: "[Hablante 1] delante de la frase cada vez que cambia la voz",
-    detail: "«[Hablante 1] Hola.» cada vez que cambia la voz. Los nombres no se saben: se numeran por orden de aparición.",
+  get title() {
+    return text().speakerMarks[value].title;
   },
-  {
-    value: "dash",
-    label: "Guiones",
-    title: "Guion de diálogo, como en el subtitulado profesional",
-    detail: "Dos frases cortas seguidas de voces distintas comparten subtítulo, cada una con su guion. Las demás van sin marca.",
+  get detail() {
+    return text().speakerMarks[value].detail;
   },
-];
+}));
 
-export const SPEAKER_COUNT_OPTIONS: { value: SpeakerCount; label: string }[] = [
-  { value: "auto", label: "Automático" },
-  { value: "2", label: "2 personas" },
-  { value: "3", label: "3 personas" },
-  { value: "4", label: "4 personas" },
-  { value: "5", label: "5 personas" },
-  { value: "6", label: "6 personas" },
-];
+export const SPEAKER_COUNT_OPTIONS: { value: SpeakerCount; label: string }[] = (
+  ["auto", "2", "3", "4", "5", "6"] as const
+).map((value) => ({
+  value,
+  get label() {
+    return value === "auto" ? text().speakerCountAuto : text().speakerCount(Number(value));
+  },
+}));
 
 export const MEDIA_SUBTITLE_FILE_OPTIONS: { value: MediaSubtitles; label: string }[] = [
   { value: "srt", label: "SRT" },
   { value: "vtt", label: "VTT" },
   { value: "ass", label: "ASS" },
-  { value: "original", label: "Original" },
+  {
+    value: "original",
+    get label() {
+      return text().original;
+    },
+  },
 ];
 
-export const SUB_LANGUAGES: { code: string; label: string }[] = [
-  { code: "es", label: "Español" },
-  { code: "en", label: "Inglés" },
-  { code: "fr", label: "Francés" },
-  { code: "de", label: "Alemán" },
-  { code: "it", label: "Italiano" },
-  { code: "pt", label: "Portugués" },
-  { code: "ja", label: "Japonés" },
-  { code: "ko", label: "Coreano" },
-];
+export const SUB_LANGUAGES: { code: string; label: string }[] = (
+  ["es", "en", "fr", "de", "it", "pt", "ja", "ko"] as const
+).map((code) => ({
+  code,
+  get label() {
+    return text().languages[code];
+  },
+}));
 
 export function parseSubLangs(raw: string | null | undefined): string[] | "all" {
   const parts = (raw ?? "")
@@ -217,14 +230,34 @@ export function isLosslessAudio(format: MediaAudioFormat) {
 }
 
 export const TORRENT_AUDIO_EXTRACT_OPTIONS: { value: TorrentAudioExtract; label: string }[] = [
-  { value: "none", label: "No extraer" },
-  { value: "original", label: "Original (copiar)" },
+  {
+    value: "none",
+    get label() {
+      return text().extractNone;
+    },
+  },
+  {
+    value: "original",
+    get label() {
+      return text().extractCopy;
+    },
+  },
   ...AUDIO_FORMATS.map((value) => ({ value, label: value.toUpperCase() })),
 ];
 
 export const TORRENT_SUB_EXTRACT_OPTIONS: { value: TorrentSubExtract; label: string }[] = [
-  { value: "none", label: "No extraer" },
-  { value: "original", label: "Original (copiar)" },
+  {
+    value: "none",
+    get label() {
+      return text().extractNone;
+    },
+  },
+  {
+    value: "original",
+    get label() {
+      return text().extractCopy;
+    },
+  },
   ...SUB_FORMATS.map((value) => ({ value, label: value.toUpperCase() })),
 ];
 
@@ -325,12 +358,12 @@ export function mediaHostLabel(url: string) {
   }
   if (lower.includes("x.com") || lower.includes("twitter")) return "X";
   if (lower.includes("soundcloud") || lower.includes("bandcamp") || lower.includes("mixcloud")) {
-    return "Audio web";
+    return text().webAudio;
   }
   if (lower.includes("reddit")) return "Reddit";
   if (lower.includes("bilibili")) return "Bilibili";
   if (lower.includes("rumble") || lower.includes("kick.com") || lower.includes("dailymotion")) {
-    return "Vídeo web";
+    return text().webVideo;
   }
   return "Web";
 }
@@ -340,58 +373,57 @@ export function mediaQualityLabel(quality: string) {
 }
 
 export function mediaFormatLabel(opts: MediaDownloadOptions | null | undefined) {
-  if (!opts) return "Vídeo";
+  if (!opts) return text().video;
   if (opts.kind === "audio") {
     const format = (opts.audioFormat ?? "mp3").toUpperCase();
-    if (isLosslessAudio(opts.audioFormat)) return `Audio ${format}`;
+    if (isLosslessAudio(opts.audioFormat)) return text().audioFormat(format);
     const quality = MEDIA_AUDIO_QUALITY_OPTIONS.find((item) => item.value === opts.audioQuality);
-    return `Audio ${format}${quality && quality.value !== "0" ? ` ${quality.label}` : ""}`;
+    return `${text().audioFormat(format)}${quality && quality.value !== "0" ? ` ${quality.label}` : ""}`;
   }
   const quality = mediaQualityLabel(opts.quality);
-  const container = opts.container === "original" ? "original" : opts.container.toUpperCase();
+  const container = opts.container === "original" ? text().originalContainer : opts.container.toUpperCase();
   return `${quality} ${container}`;
 }
 
 export function subLangsLabel(raw: string | null | undefined) {
   const langs = parseSubLangs(raw);
-  if (langs === "all") return "todos";
+  if (langs === "all") return text().allLanguages;
   if (langs.length === 0) return "es, en";
   return langs.join(", ");
 }
 
 export function transcribeQualityLabel(value: string | null | undefined) {
-  return TRANSCRIBE_QUALITY_OPTIONS.find((item) => item.value === value)?.label ?? "Precisa";
+  return TRANSCRIBE_QUALITY_OPTIONS.find((item) => item.value === value)?.label ?? text().transcribe.precise.label;
 }
 
 export function mediaSubtitlesLabel(opts: MediaDownloadOptions | null | undefined) {
   if (!opts || opts.subtitles === "none") return null;
   const mode = opts.kind === "audio" && opts.subtitles === "embed" ? "srt" : opts.subtitles;
   const where =
-    mode === "embed" ? "incrustados" : mode === "original" ? "archivo" : mode.toUpperCase();
-  const base = `Subs ${where} (${subLangsLabel(opts.subLangs)})`;
+    mode === "embed" ? text().subsEmbedded : mode === "original" ? text().subsFile : mode.toUpperCase();
+  const base = text().subs(where, subLangsLabel(opts.subLangs));
   if (opts.subSource !== "local" && opts.subSource !== "fallback") return base;
   const quality = transcribeQualityLabel(opts.transcribeQuality).toLowerCase();
-  const voices = asSpeakerMarks(opts.speakerMarks) === "off" ? "" : " con hablantes";
-  return opts.subSource === "fallback"
-    ? `${base} · IA ${quality}${voices} si faltan`
-    : `${base} · IA ${quality}${voices}`;
+  const voices = asSpeakerMarks(opts.speakerMarks) !== "off";
+  return text().aiSubs(base, quality, voices, opts.subSource === "fallback");
 }
 
 export function mediaOptionsSummary(opts: MediaDownloadOptions | null | undefined) {
-  if (!opts) return "Vídeo";
+  if (!opts) return text().video;
   const bits = [mediaFormatLabel(opts)];
   const subs = mediaSubtitlesLabel(opts);
   if (subs) bits.push(subs);
-  if (opts.playlist) bits.push("lista");
+  if (opts.playlist) bits.push(text().playlistShort);
   return bits.join(" · ");
 }
 
 export function mediaExtrasLabels(opts: MediaDownloadOptions) {
   const bits: string[] = [];
-  if (opts.playlist) bits.push("Lista completa");
-  if (opts.embedThumbnail) bits.push("Miniatura");
-  if (opts.embedChapters && opts.kind === "video") bits.push("Capítulos");
-  if (opts.sponsorblock) bits.push("Sin patrocinios");
+  const extras = text().extras;
+  if (opts.playlist) bits.push(extras.playlist);
+  if (opts.embedThumbnail) bits.push(extras.thumbnail);
+  if (opts.embedChapters && opts.kind === "video") bits.push(extras.chapters);
+  if (opts.sponsorblock) bits.push(extras.sponsors);
   return bits;
 }
 
@@ -429,15 +461,27 @@ export function normalizeTorrentOptions(raw: Partial<TorrentDownloadOptions>): T
 }
 
 export const FILE_FILTER_LABEL: Record<TorrentFileFilter, string> = {
-  all: "Todos los archivos",
-  video: "Sólo vídeo",
-  audio: "Sólo audio",
+  get all() {
+    return text().fileFilter.all;
+  },
+  get video() {
+    return text().fileFilter.video;
+  },
+  get audio() {
+    return text().fileFilter.audio;
+  },
 };
 
 export const EXTRACT_QUALITY_LABEL: Record<Quality, string> = {
-  alta: "Alta",
-  media: "Media",
-  original: "Máxima",
+  get alta() {
+    return text().extractQuality.alta;
+  },
+  get media() {
+    return text().extractQuality.media;
+  },
+  get original() {
+    return text().extractQuality.original;
+  },
 };
 
 export function isSampleFile(name: string) {
@@ -588,31 +632,32 @@ export function torrentExtractSummary(item: {
   extractVideos?: number | null;
   extractNotes?: string[];
 }) {
+  const t = text().extract;
   const bits: string[] = [];
   const audio = extractModeLabel(item.extractAudio);
   const subs = extractModeLabel(item.extractSubtitles);
-  if (audio) bits.push(audio === "original" ? "audio original" : `audio ${audio}`);
-  if (subs) bits.push(subs === "original" ? "subs originales" : `subs ${subs}`);
+  if (audio) bits.push(audio === "original" ? t.audioOriginal : t.audio(audio));
+  if (subs) bits.push(subs === "original" ? t.subsOriginal : t.subs(subs));
   if (bits.length === 0) return null;
-  const what = bits.join(" y ");
+  const what = t.join(bits);
   if (item.extractStatus === "extracting") {
     const total = item.extractVideos ?? 0;
     const count = total > 1 ? ` ${item.extractVideo ?? 1}/${total}` : "";
     const stage = item.extractStage?.replace(/^\d+\/\d+ · /, "");
-    return stage ? `Extrayendo${count}: ${stage}` : `Extrayendo${count || ` ${what}…`}`;
+    return t.extracting(count, stage, what);
   }
-  if (item.extractStatus === "needs_ocr") return "Esperando a instalar el OCR de subtítulos";
+  if (item.extractStatus === "needs_ocr") return t.needsOcr;
   const finished =
     (item.status === "done" || item.status === "seeding") && (item.percent ?? 0) >= 99.5;
-  if (!finished) return `Extraerá ${what} al terminar`;
+  if (!finished) return t.willExtract(what);
   if (item.extractStatus === "done") {
     const n = item.extractedFiles?.length ?? 0;
     const notes = item.extractNotes?.length ?? 0;
-    const base = n > 0 ? `${n} pistas extraídas` : `Extraído: ${what}`;
-    return notes > 0 ? `${base} · ${notes} ${notes === 1 ? "aviso" : "avisos"}` : base;
+    const base = n > 0 ? t.tracksExtracted(n) : t.extracted(what);
+    return notes > 0 ? `${base} · ${t.notes(notes)}` : base;
   }
-  if (item.extractStatus === "error") return "Error al extraer pistas";
-  return `Extraerá ${what} al terminar`;
+  if (item.extractStatus === "error") return t.error;
+  return t.willExtract(what);
 }
 
 export function asFileFilter(value: string): TorrentFileFilter {
