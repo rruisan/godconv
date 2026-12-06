@@ -60,5 +60,8 @@ pub async fn run_capture(
 }
 
 pub(crate) fn missing_tool_message(bin: &str, err: &str) -> String {
-    format!("No se pudo ejecutar {bin}. Coloca los sidecars o ejecuta: npm run fetch-ffmpeg\n{err}")
+    tr!(
+        "No se pudo ejecutar {bin}. Coloca los sidecars o ejecuta: npm run fetch-ffmpeg\n{err}",
+        "Could not run {bin}. Add the sidecars or run: npm run fetch-ffmpeg\n{err}"
+    )
 }

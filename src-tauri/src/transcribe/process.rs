@@ -49,7 +49,13 @@ pub(super) async fn run_tool(
         .current_dir(tool.cwd)
         .args(tool.args)
         .spawn()
-        .map_err(|e| format!("No se pudo ejecutar {}: {e}", tool.name))?;
+        .map_err(|e| {
+            let name = tool.name;
+            tr!(
+                "No se pudo ejecutar {name}: {e}",
+                "Could not run {name}: {e}"
+            )
+        })?;
     if tool.low_priority {
         crate::infra::ffmpeg::lower_priority(child.pid());
     }

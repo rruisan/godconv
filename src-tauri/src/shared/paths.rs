@@ -113,7 +113,7 @@ pub fn safe_join(root: &Path, entry_name: &str) -> Result<PathBuf, String> {
     let trimmed = normalized.trim_start_matches('/');
     let entry = Path::new(trimmed);
     if entry.as_os_str().is_empty() {
-        return Err("Nombre de archivo vacío en el archivo comprimido.".into());
+        return Err(empty_name_err());
     }
     let mut out = root.to_path_buf();
     let mut depth = 0u32;
@@ -121,28 +121,42 @@ pub fn safe_join(root: &Path, entry_name: &str) -> Result<PathBuf, String> {
         match component {
             Component::Normal(segment) => {
                 let text = segment.to_string_lossy();
-                if text.is_empty() || text == "." || text == ".." {
-                    return Err("La ruta del archivo comprimido no es segura.".into());
-                }
-                if text.contains(':') {
-                    return Err("La ruta del archivo comprimido no es segura.".into());
+                if text.is_empty() || text == "." || text == ".." || text.contains(':') {
+                    return Err(tr!(
+                        "La ruta del archivo comprimido no es segura.",
+                        "The path inside the archive is not safe."
+                    ));
                 }
                 out.push(segment);
                 depth += 1;
             }
             Component::CurDir => {}
             Component::ParentDir | Component::Prefix(_) | Component::RootDir => {
-                return Err("La ruta sale de la carpeta de destino (zip-slip).".into());
+                return Err(slip_err());
             }
         }
     }
     if depth == 0 {
-        return Err("Nombre de archivo vacío en el archivo comprimido.".into());
+        return Err(empty_name_err());
     }
     if !is_within(root, &out) {
-        return Err("La ruta sale de la carpeta de destino (zip-slip).".into());
+        return Err(slip_err());
     }
     Ok(out)
+}
+
+fn empty_name_err() -> String {
+    tr!(
+        "Nombre de archivo vacío en el archivo comprimido.",
+        "Empty file name inside the archive."
+    )
+}
+
+fn slip_err() -> String {
+    tr!(
+        "La ruta sale de la carpeta de destino (zip-slip).",
+        "The path leaves the destination folder (zip-slip)."
+    )
 }
 
 pub fn percent_decode(input: &str) -> String {

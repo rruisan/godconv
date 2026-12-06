@@ -73,7 +73,12 @@ pub(super) async fn generate_missing(
     }
 
     if options.sub_source == "fallback" {
-        set_stage(handle, "Descargando subtítulos", None).await;
+        set_stage(
+            handle,
+            tr_str!("Descargando subtítulos", "Downloading subtitles"),
+            None,
+        )
+        .await;
         // Un fallo (p. ej. 429) no importa: lo que falte se genera en local.
         let _ = download_subtitles_only(app, handle).await;
         if handle.cancelled.load(Ordering::SeqCst) {
@@ -97,23 +102,44 @@ pub(super) async fn generate_missing(
         }
     }
     if todo.is_empty() {
-        return Ok(problems.first().map(|p| format!("Subtítulos: {p}")));
+        return Ok(problems
+            .first()
+            .map(|p| tr!("Subtítulos: {p}", "Subtitles: {p}")));
     }
 
-    set_stage(handle, "Preparando el motor de voz", None).await;
+    set_stage(
+        handle,
+        tr_str!("Preparando el motor de voz", "Preparing the speech engine"),
+        None,
+    )
+    .await;
     let installed = transcribe::ensure_installed(app, &handle.cancelled, |stage, fraction| {
         set_stage_now(handle, stage, Some(fraction * 100.0), None);
     })
     .await;
     if let Err(err) = installed {
-        return fail_or_cancel(handle, format!("Subtítulos por IA no disponibles: {err}"));
+        return fail_or_cancel(
+            handle,
+            tr!(
+                "Subtítulos por IA no disponibles: {err}",
+                "AI subtitles not available: {err}"
+            ),
+        );
     }
 
     // Sin el separador los subtítulos siguen saliendo, solo que sin marcar las voces.
     let mut notes: Vec<String> = Vec::new();
     let mut speakers = speaker_request(&options.speaker_marks, &options.speaker_count);
     if speakers.is_some() {
-        set_stage(handle, "Preparando el separador de hablantes", None).await;
+        set_stage(
+            handle,
+            tr_str!(
+                "Preparando el separador de hablantes",
+                "Preparing the speaker separator"
+            ),
+            None,
+        )
+        .await;
         let installed =
             transcribe::ensure_speakers_installed(app, &handle.cancelled, |stage, fraction| {
                 set_stage_now(handle, stage, Some(fraction * 100.0), None);
@@ -123,7 +149,10 @@ pub(super) async fn generate_missing(
             if handle.cancelled.load(Ordering::SeqCst) {
                 return Err("Cancelado".into());
             }
-            notes.push(format!("separador no disponible: {err}"));
+            notes.push(tr!(
+                "separador no disponible: {err}",
+                "separator not available: {err}"
+            ));
             speakers = None;
         }
     }
@@ -142,7 +171,7 @@ pub(super) async fn generate_missing(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let counter = format!("{}/{}", index + 1, total);
-        let label = format!("Transcribiendo {counter}");
+        let label = tr!("Transcribiendo {counter}", "Transcribing {counter}");
         set_stage(handle, &label, Some(index as f32 / total as f32 * 100.0)).await;
 
         let outcome = transcribe::transcribe(
@@ -155,7 +184,12 @@ pub(super) async fn generate_missing(
                 let overall = (index as f32 + fraction) / total as f32;
                 let stage = match phase {
                     Phase::Speech => label.clone(),
-                    Phase::Speakers => format!("Separando hablantes {counter}"),
+                    Phase::Speakers => {
+                        tr!(
+                            "Separando hablantes {counter}",
+                            "Separating speakers {counter}"
+                        )
+                    }
                 };
                 set_stage_now(
                     handle,
@@ -169,7 +203,7 @@ pub(super) async fn generate_missing(
         let problem = match outcome {
             Err(_) if handle.cancelled.load(Ordering::SeqCst) => return Err("Cancelado".into()),
             Err(err) => Some(err),
-            Ok(None) => Some("no se oye voz".to_string()),
+            Ok(None) => Some(tr!("no se oye voz", "no speech heard")),
             Ok(Some(transcript)) => {
                 if let Some(note) = &transcript.note {
                     notes.push(format!("{name}: {note}"));
@@ -196,13 +230,17 @@ pub(super) async fn generate_missing(
 fn summary(problems: &[String], notes: &[String], total: usize) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(first) = problems.first() {
-        parts.push(format!(
+        parts.push(tr!(
             "Subtítulos por IA: {} de {total} sin generar ({first})",
+            "AI subtitles: {} of {total} not generated ({first})",
             problems.len()
         ));
     }
     if let Some(first) = notes.first() {
-        parts.push(format!("Hablantes sin separar ({first})"));
+        parts.push(tr!(
+            "Hablantes sin separar ({first})",
+            "Speakers not separated ({first})"
+        ));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
@@ -341,7 +379,10 @@ async fn write_result(
         .and_then(|()| std::fs::rename(&partial, &target))
         .map_err(|e| {
             let _ = std::fs::remove_file(&partial);
-            format!("No se pudo guardar el subtítulo: {e}")
+            tr!(
+                "No se pudo guardar el subtítulo: {e}",
+                "Couldn't save the subtitle: {e}"
+            )
         })
 }
 
@@ -396,7 +437,10 @@ async fn embed_subs(
     }
     if let Err(err) = result {
         let _ = std::fs::remove_file(&out_path);
-        return Err(format!("No se pudo incrustar el subtítulo: {err}"));
+        return Err(tr!(
+            "No se pudo incrustar el subtítulo: {err}",
+            "Couldn't embed the subtitle: {err}"
+        ));
     }
     // `rename` sustituye el original de una vez: no hay momento sin vídeo si se corta.
     std::fs::rename(&out_path, video).map_err(|e| e.to_string())
@@ -494,6 +538,15 @@ mod tests {
         assert_eq!(
             summary(&["a: x".into()], &["b: y".into()], 2).as_deref(),
             Some("Subtítulos por IA: 1 de 2 sin generar (a: x) · Hablantes sin separar (b: y)")
+        );
+    }
+
+    #[test]
+    fn summary_in_english() {
+        crate::i18n::tests::english();
+        assert_eq!(
+            summary(&["a: x".into()], &["b: y".into()], 2).as_deref(),
+            Some("AI subtitles: 1 of 2 not generated (a: x) · Speakers not separated (b: y)")
         );
     }
 

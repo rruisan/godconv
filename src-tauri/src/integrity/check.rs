@@ -111,7 +111,10 @@ pub async fn check_file(
             let issue = Issue::new(
                 IssueKind::Unreadable,
                 Verdict::Unreadable,
-                "El archivo no está en su sitio",
+                tr_str!(
+                    "El archivo no está en su sitio",
+                    "The file isn't where it should be"
+                ),
             );
             return Ok(finish(path, kind, opts.depth, None, vec![issue], started));
         }
@@ -123,7 +126,12 @@ pub async fn check_file(
                 Issue::new(
                     IssueKind::SizeMismatch,
                     Verdict::Damaged,
-                    format!("Mide {} bytes y debería medir {}", meta.len(), expected),
+                    tr!(
+                        "Mide {} bytes y debería medir {}",
+                        "It's {} bytes and should be {}",
+                        meta.len(),
+                        expected
+                    ),
                 )
                 .times(1),
             );
@@ -133,7 +141,7 @@ pub async fn check_file(
         early.push(Issue::new(
             IssueKind::Unreadable,
             Verdict::Unreadable,
-            "El archivo está vacío",
+            tr_str!("El archivo está vacío", "The file is empty"),
         ));
         return Ok(finish(path, kind, opts.depth, None, early, started));
     }
@@ -141,7 +149,10 @@ pub async fn check_file(
     if kind == FileKind::Subtitle {
         let ext = ext_of(path);
         if ext != "idx" && ext != "mks" {
-            progress("Leyendo el subtítulo", None);
+            progress(
+                tr_str!("Leyendo el subtítulo", "Reading the subtitle"),
+                None,
+            );
             let bytes = std::fs::read(path).unwrap_or_default();
             if !(ext == "sub" && is_vobsub(&bytes)) {
                 let mut issues = early;
@@ -225,9 +236,9 @@ fn parse_probe(stdout: &[u8]) -> Probed {
     let multi_video = videos.len() > 1;
     for (n, (index, codec, _)) in videos.into_iter().enumerate() {
         let label = if multi_video {
-            format!("vídeo {}", n + 1)
+            tr!("vídeo {}", "video {}", n + 1)
         } else {
-            "vídeo".into()
+            tr_str!("vídeo", "video").into()
         };
         streams.push((
             StreamDesc {
@@ -304,9 +315,10 @@ fn escalate_simultaneous(issues: &mut [Issue], primary_streams: usize) {
         together.dedup();
         if together.len() >= primary_streams {
             issue.severity = Verdict::Damaged;
-            issue
-                .detail
-                .push_str(" — falta ese trozo en todas las pistas");
+            issue.detail.push_str(tr_str!(
+                " — falta ese trozo en todas las pistas",
+                " — that chunk is missing from every track"
+            ));
         }
     }
 }
@@ -323,7 +335,7 @@ async fn check_media(
     started: Instant,
 ) -> Result<IntegrityReport, String> {
     let input = path.to_string_lossy().into_owned();
-    progress("Abriendo el archivo", None);
+    progress(tr_str!("Abriendo el archivo", "Opening the file"), None);
     let probe_args = vec![
         "-v".into(),
         "error".into(),
@@ -340,9 +352,16 @@ async fn check_media(
             IssueKind::Unreadable,
             Verdict::Unreadable,
             if err.is_empty() {
-                "No se puede abrir: no parece un archivo multimedia válido".to_string()
+                tr!(
+                    "No se puede abrir: no parece un archivo multimedia válido",
+                    "Can't open it: it doesn't look like a valid media file"
+                )
             } else {
-                format!("No se puede abrir: {}", err.lines().last().unwrap_or(&err))
+                tr!(
+                    "No se puede abrir: {}",
+                    "Can't open it: {}",
+                    err.lines().last().unwrap_or(&err)
+                )
             },
         ));
         return Ok(finish(path, kind, opts.depth, None, issues, started));
@@ -364,7 +383,10 @@ async fn check_media(
         issues.push(Issue::new(
             IssueKind::NoStreams,
             Verdict::Unreadable,
-            "No tiene pistas de vídeo ni de audio",
+            tr_str!(
+                "No tiene pistas de vídeo ni de audio",
+                "It has no video or audio tracks"
+            ),
         ));
         return Ok(finish(path, kind, opts.depth, duration, issues, started));
     }
@@ -385,7 +407,8 @@ async fn check_media(
     };
 
     // 2. Línea de tiempo de los paquetes.
-    progress("Revisando la estructura", Some(0));
+    let structure_stage = tr_str!("Revisando la estructura", "Checking the structure");
+    progress(structure_stage, Some(0));
     let descs: Vec<StreamDesc> = probed.streams.iter().map(|(d, _)| d.clone()).collect();
     let mut analyzer = TimelineAnalyzer::new(descs, &probed.format_name);
     let mut parser_log = EventLog::default();
@@ -408,7 +431,7 @@ async fn check_media(
                     let pct = ((analyzer.last_time / total) * 100.0).clamp(0.0, 99.0) as u32;
                     if pct != last_pct {
                         last_pct = pct;
-                        progress("Revisando la estructura", Some(pct));
+                        progress(structure_stage, Some(pct));
                     }
                 }
             }
@@ -423,7 +446,10 @@ async fn check_media(
         issues.push(Issue::new(
             IssueKind::ContainerErrors,
             Verdict::Warning,
-            "El lector del contenedor terminó con error",
+            tr_str!(
+                "El lector del contenedor terminó con error",
+                "The container reader ended with an error"
+            ),
         ));
     }
     let mut timeline_issues = analyzer.finish(duration);
@@ -461,9 +487,14 @@ async fn check_media(
         },
     };
     let stage = match &mode {
-        DecodeMode::Windows(_) => "Decodificando muestras",
-        DecodeMode::Full { light: true, .. } => "Decodificando la imagen y el sonido",
-        DecodeMode::Full { .. } => "Decodificando cada fotograma",
+        DecodeMode::Windows(_) => tr_str!("Decodificando muestras", "Decoding samples"),
+        DecodeMode::Full { light: true, .. } => tr_str!(
+            "Decodificando la imagen y el sonido",
+            "Decoding picture and sound"
+        ),
+        DecodeMode::Full { .. } => {
+            tr_str!("Decodificando cada fotograma", "Decoding every frame")
+        }
     };
     progress(stage, Some(0));
     let on_decode =
@@ -486,8 +517,9 @@ async fn check_media(
                     Issue::new(
                         IssueKind::Truncated,
                         Verdict::Damaged,
-                        format!(
+                        tr!(
                             "Solo se pudo reproducir hasta {} de {}",
+                            "It only played up to {} of {}",
                             crate::integrity::model::clock(outcome.reached),
                             crate::integrity::model::clock(total)
                         ),
@@ -518,8 +550,9 @@ pub fn compare_duration(report: &mut IntegrityReport, expected: Option<f64>) {
     report.issues.push(Issue::new(
         IssueKind::DurationMismatch,
         severity,
-        format!(
+        tr!(
             "Dura {} y el original {}",
+            "Runs {}, the original {}",
             crate::integrity::model::clock(actual),
             crate::integrity::model::clock(expected)
         ),
@@ -547,6 +580,18 @@ mod tests {
         assert_eq!(p.subtitle_streams, 1);
         let labels: Vec<_> = p.streams.iter().map(|(d, _)| d.label.as_str()).collect();
         assert_eq!(labels, vec!["vídeo", "audio 1 (spa)", "audio 2 (eng)"]);
+    }
+
+    #[test]
+    fn probe_labels_streams_in_english() {
+        crate::i18n::tests::english();
+        let json = br#"{"format":{"duration":"60"},"streams":[
+            {"index":0,"codec_type":"video","codec_name":"h264"},
+            {"index":1,"codec_type":"audio","codec_name":"aac","tags":{"language":"eng"}}
+          ]}"#;
+        let p = parse_probe(json);
+        let labels: Vec<_> = p.streams.iter().map(|(d, _)| d.label.as_str()).collect();
+        assert_eq!(labels, vec!["video", "audio (eng)"]);
     }
 
     #[test]

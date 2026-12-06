@@ -118,12 +118,12 @@ pub(super) fn lang_label(track: &TrackInfo) -> String {
         .map(str::trim)
         .filter(|s| !s.is_empty() && *s != "und" && *s != "unk")
         .map(str::to_uppercase)
-        .unwrap_or_else(|| "sin idioma".into())
+        .unwrap_or_else(|| tr!("sin idioma", "no language"))
 }
 
 pub(super) fn track_label(track: &TrackInfo) -> String {
     let kind = if track.kind == "subtitle" {
-        "subtítulo"
+        tr_str!("subtítulo", "subtitle")
     } else {
         "audio"
     };

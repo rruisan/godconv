@@ -107,11 +107,11 @@ foreach ($tag in @({list})) {{
     Say "ok $tag"
     if ($res -like '*restart*') {{ Say "restart $tag" }}
   }} elseif ($res -like 'ok *') {{
-    Say ("fail $tag Windows Update no entregó el paquete (estado: " + $res.Split(' ')[1] + ")")
+    Say ("fail $tag {undelivered} " + $res.Split(' ')[1] + ")")
   }} elseif ($res -like 'error *') {{
     Say ("fail $tag " + $res.Substring(6))
   }} else {{
-    Say "fail $tag El instalador terminó sin dar resultado."
+    Say "fail $tag {no_result}"
   }}
 }}
 Say 'end'
@@ -120,6 +120,16 @@ Say 'end'
         exe = ps_quote(&powershell_exe().to_string_lossy()),
         stall = STALL_SECS,
         limit = PACK_LIMIT_SECS,
+        // Textos que acaban en los errores que ve el usuario; sin `"`, `$` ni comillas
+        // invertidas, que PowerShell interpretaría dentro de la cadena.
+        undelivered = tr_str!(
+            "Windows Update no entregó el paquete (estado:",
+            "Windows Update did not deliver the package (state:"
+        ),
+        no_result = tr_str!(
+            "El instalador terminó sin dar resultado.",
+            "The installer finished without a result."
+        ),
     )
 }
 

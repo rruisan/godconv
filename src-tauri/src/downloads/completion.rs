@@ -219,15 +219,18 @@ pub(super) fn track_completion(
         .take(3)
         .collect();
     let more = missing.len().saturating_sub(shown.len());
-    item.error = Some(format!(
+    let more = if more > 0 {
+        tr!(" y {more} más", " and {more} more")
+    } else {
+        String::new()
+    };
+    item.error = Some(tr!(
         "Archivos no encontrados: {}{}. Devuélvelos a su carpeta o usa «Buscar archivos»; \
          «Reanudar» los volvería a descargar.",
+        "Files not found: {}{}. Put them back in their folder or use “Find files”; \
+         “Resume” would download them again.",
         shown.join(", "),
-        if more > 0 {
-            format!(" y {more} más")
-        } else {
-            String::new()
-        }
+        more
     ));
     item.status = "missing".into();
     live && hub.missing_paused.insert(hash)

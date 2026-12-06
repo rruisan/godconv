@@ -21,7 +21,10 @@ pub async fn probe_tracks(app: &AppHandle, path: &str) -> Result<ProbedTracks, S
     if code != 0 || stdout.is_empty() {
         let err = String::from_utf8_lossy(&stderr).trim().to_string();
         return Err(if err.is_empty() {
-            "No se pudieron leer las pistas del vídeo.".into()
+            tr!(
+                "No se pudieron leer las pistas del vídeo.",
+                "Couldn't read the video's tracks."
+            )
         } else {
             err
         });
@@ -97,7 +100,10 @@ pub async fn probe_path(app: &AppHandle, path: &str) -> ProbeResult {
                     format_name: ext.clone(),
                     duration_ms: None,
                     warning: if err.is_empty() {
-                        Some("No se pudo analizar el archivo. Se usará la extensión.".into())
+                        Some(tr!(
+                            "No se pudo analizar el archivo. Se usará la extensión.",
+                            "Couldn't analyze the file. Its extension will be used."
+                        ))
                     } else {
                         Some(err)
                     },

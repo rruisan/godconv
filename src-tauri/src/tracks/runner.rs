@@ -77,7 +77,7 @@ pub async fn extract_tracks_from_videos(
         let name = video
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("vídeo")
+            .unwrap_or(tr_str!("vídeo", "video"))
             .to_string();
         match extract_one(&ctx, &mut used_names, &mut notes).await {
             Ok((mut out, errs)) => {
@@ -132,7 +132,8 @@ async fn extract_one(
 ) -> Result<(Vec<String>, Vec<String>), String> {
     let video = ctx.video;
     remove_stale_temps(video);
-    ctx.ctl.set_stage(format!("{}leyendo pistas", ctx.prefix));
+    ctx.ctl
+        .set_stage(tr!("{}leyendo pistas", "{}reading tracks", ctx.prefix));
     let probed = probe_tracks(ctx.app, &video.to_string_lossy()).await?;
     let duration_ms = probed.duration_ms;
 
@@ -178,8 +179,12 @@ async fn extract_one(
     if ctx.nested {
         for job in &jobs {
             if let Some(dir) = job.output.parent() {
-                std::fs::create_dir_all(dir)
-                    .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+                std::fs::create_dir_all(dir).map_err(|e| {
+                    tr!(
+                        "No se pudo crear la carpeta de salida: {e}",
+                        "Couldn't create the output folder: {e}"
+                    )
+                })?;
             }
         }
     }
@@ -252,7 +257,11 @@ async fn run_jobs(
         for job in jobs.iter() {
             args.extend(job.args.iter().cloned());
         }
-        let what = format!("{}separando {n} pistas", ctx.prefix);
+        let what = tr!(
+            "{}separando {n} pistas",
+            "{}splitting {n} tracks",
+            ctx.prefix
+        );
         ctx.ctl.set_stage(what.clone());
         match run_ffmpeg_watch(ctx.app, args, &ctx.ctl.cancelled, |ms| {
             set_progress(ctx.ctl, &what, ms, duration_ms);
@@ -266,7 +275,10 @@ async fn run_jobs(
                         if job.tmp.is_file() {
                             Ok(())
                         } else {
-                            Err("ffmpeg no generó el archivo".into())
+                            Err(tr!(
+                                "ffmpeg no generó el archivo",
+                                "ffmpeg didn't produce the file"
+                            ))
                         }
                     })
                     .collect();
@@ -282,7 +294,7 @@ async fn run_jobs(
             results.push(Err(CANCELLED.into()));
             continue;
         }
-        let what = format!("{}pista {}/{n}", ctx.prefix, i + 1);
+        let what = tr!("{}pista {}/{n}", "{}track {}/{n}", ctx.prefix, i + 1);
         ctx.ctl.set_stage(what.clone());
         let mut result = run_single(ctx, &job.args, &what, duration_ms).await;
         if result.is_err() && !ctx.ctl.is_cancelled() {

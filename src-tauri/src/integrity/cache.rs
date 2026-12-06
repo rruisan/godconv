@@ -1,6 +1,7 @@
 //! Informes ya hechos, por archivo: si no ha cambiado (mismo tamaño y fecha) y se miró
 //! al menos igual de a fondo, no se vuelve a decodificar. Se guarda en disco para que
-//! una biblioteca grande no se revise entera en cada arranque.
+//! una biblioteca grande no se revise entera en cada arranque. Los textos del informe
+//! van en el idioma de cuando se hizo: si se cambia de idioma, se vuelve a comprobar.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,13 @@ struct Entry {
     size: u64,
     modified_ns: u128,
     report: IntegrityReport,
+    /// Idioma de los textos del informe (los de antes de haber idiomas, en español).
+    #[serde(default = "spanish")]
+    language: String,
+}
+
+fn spanish() -> String {
+    "es".into()
 }
 
 struct Cache {
@@ -58,8 +66,11 @@ pub(crate) fn lookup(path: &Path, depth: Depth) -> Option<IntegrityReport> {
     let (size, modified_ns) = fingerprint(path)?;
     let cache = CACHE.get()?.lock().ok()?;
     let entry = cache.entries.get(&key(path))?;
-    (entry.size == size && entry.modified_ns == modified_ns && entry.report.depth >= depth)
-        .then(|| entry.report.clone())
+    (entry.size == size
+        && entry.modified_ns == modified_ns
+        && entry.report.depth >= depth
+        && entry.language == crate::i18n::current().code())
+    .then(|| entry.report.clone())
 }
 
 pub(crate) fn store(path: &Path, report: &IntegrityReport) {
@@ -78,6 +89,7 @@ pub(crate) fn store(path: &Path, report: &IntegrityReport) {
             size,
             modified_ns,
             report: report.clone(),
+            language: crate::i18n::current().code().into(),
         },
     );
     if cache.entries.len() > MAX_ENTRIES {

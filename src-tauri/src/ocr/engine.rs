@@ -44,13 +44,25 @@ pub(super) fn recognize_on_thread(hint: &str, img: &RgbaImage) -> Result<String,
 
 pub(super) fn ocr_engine(tag: &str) -> Result<OcrEngine, String> {
     if tag.is_empty() {
-        return OcrEngine::TryCreateFromUserProfileLanguages()
-            .map_err(|e| format!("No se pudo iniciar el OCR de Windows: {e}"));
+        return OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| {
+            tr!(
+                "No se pudo iniciar el OCR de Windows: {e}",
+                "Could not start Windows OCR: {e}"
+            )
+        });
     }
-    let lang = Language::CreateLanguage(&HSTRING::from(tag))
-        .map_err(|e| format!("Idioma OCR no válido ({tag}): {e}"))?;
-    OcrEngine::TryCreateFromLanguage(&lang)
-        .map_err(|e| format!("Windows no tiene el OCR de {tag} instalado: {e}"))
+    let lang = Language::CreateLanguage(&HSTRING::from(tag)).map_err(|e| {
+        tr!(
+            "Idioma OCR no válido ({tag}): {e}",
+            "Invalid OCR language ({tag}): {e}"
+        )
+    })?;
+    OcrEngine::TryCreateFromLanguage(&lang).map_err(|e| {
+        tr!(
+            "Windows no tiene el OCR de {tag} instalado: {e}",
+            "Windows doesn't have the {tag} OCR installed: {e}"
+        )
+    })
 }
 
 /// Recorta al texto visible y lo deja en gris oscuro sobre blanco, que es lo

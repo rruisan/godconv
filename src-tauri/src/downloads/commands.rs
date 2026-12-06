@@ -157,9 +157,17 @@ pub async fn downloads_set_dir(
 ) -> Result<String, String> {
     let path = PathBuf::from(dir.trim());
     if path.as_os_str().is_empty() {
-        return Err("Elige una carpeta de descargas.".into());
+        return Err(tr!(
+            "Elige una carpeta de descargas.",
+            "Choose a downloads folder."
+        ));
     }
-    std::fs::create_dir_all(&path).map_err(|e| format!("No se pudo crear la carpeta: {e}"))?;
+    std::fs::create_dir_all(&path).map_err(|e| {
+        tr!(
+            "No se pudo crear la carpeta: {e}",
+            "Couldn't create the folder: {e}"
+        )
+    })?;
     save_download_dir(&app, &path)?;
     let mut hub = state.downloads.lock().await;
     hub.download_dir = path.clone();
@@ -199,7 +207,10 @@ pub async fn downloads_add(
     match kind.as_str() {
         "media" => {
             if looks_like_torrent_source(&req.source) {
-                return Err("Eso parece un torrent. Cambia a la pestaña Torrent.".into());
+                return Err(tr!(
+                    "Eso parece un torrent. Cambia a la pestaña Torrent.",
+                    "That looks like a torrent. Switch to the Torrent tab."
+                ));
             }
             media::add(
                 app,
@@ -212,7 +223,10 @@ pub async fn downloads_add(
         }
         "torrent" => {
             if media::is_media_url(&req.source) && !looks_like_torrent_source(&req.source) {
-                return Err("Esa URL es de vídeo. Cambia a la pestaña Web y vídeo.".into());
+                return Err(tr!(
+                    "Esa URL es de vídeo. Cambia a la pestaña YouTube y webs.",
+                    "That's a video URL. Switch to the YouTube & websites tab."
+                ));
             }
             torrent_add_inner(
                 &state,
@@ -260,7 +274,10 @@ pub async fn download_file_tracks(
     }
     probe::probe_media_streams(app, path).await.map_err(|err| {
         if err.contains("EBML") || err.contains("Invalid data") {
-            "El inicio del archivo todavía no basta para leer las pistas de dentro.".into()
+            tr!(
+                "El inicio del archivo todavía no basta para leer las pistas de dentro.",
+                "Not enough of the start of the file yet to read the tracks inside."
+            )
         } else {
             err
         }

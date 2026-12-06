@@ -141,7 +141,10 @@ pub(crate) fn useful_ffmpeg_error(stderr: &str) -> String {
     interesting
         .copied()
         .or_else(|| lines.last().copied())
-        .unwrap_or("FFmpeg falló sin un mensaje claro")
+        .unwrap_or(tr_str!(
+            "FFmpeg falló sin un mensaje claro",
+            "FFmpeg failed without a clear message"
+        ))
         .to_string()
 }
 

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { IconShield } from "./icons";
-import { ReportList, VERDICT_LABEL, isBadVerdict } from "./integrity";
+import { useI18n } from "./i18n";
+import { ReportList, isBadVerdict } from "./integrity";
 import { EmptyState, buttonClass } from "./ui";
 import type { IntegrityDepth, IntegrityReport, Verdict } from "./types";
 
@@ -111,6 +112,7 @@ export type IntegrityChecks = ReturnType<typeof useIntegrityChecks>;
 
 export function VerifyPanel({ checks }: { checks: IntegrityChecks }) {
   const { reports, progress, running } = checks;
+  const { t } = useI18n();
   const bad = reports.filter((report) => isBadVerdict(report.verdict)).length;
   const warned = reports.filter((report) => report.verdict === "warning").length;
   const name = progress?.path.split(/[/\\]/).pop();
@@ -120,13 +122,13 @@ export function VerifyPanel({ checks }: { checks: IntegrityChecks }) {
         <div className="border-b border-line/60 px-4 py-2.5">
           <div className="flex items-center gap-3">
             <p className="min-w-0 flex-1 truncate text-xs text-ink" title={progress?.path}>
-              {progress ? `${progress.index + 1}/${progress.total} · ${name}` : "Preparando…"}
+              {progress ? `${progress.index + 1}/${progress.total} · ${name}` : t.verify.preparing}
             </p>
             <span className="shrink-0 text-xs tabular-nums text-mute">
               {progress?.percent != null ? `${progress.percent}%` : ""}
             </span>
             <button type="button" onClick={() => void checks.cancel()} className={buttonClass("ghost")}>
-              Cancelar
+              {t.common.cancel}
             </button>
           </div>
           <div className="mr-2 mt-1.5 h-1 overflow-hidden rounded-full bg-raised">
@@ -141,9 +143,9 @@ export function VerifyPanel({ checks }: { checks: IntegrityChecks }) {
       {reports.length > 0 ? (
         <>
           <p className="border-b border-line/60 px-4 py-1.5 text-[11px] text-mute">
-            {reports.length} {reports.length === 1 ? "archivo verificado" : "archivos verificados"}
-            {bad > 0 ? <span className="text-danger"> · {bad} {VERDICT_LABEL.damaged.toLowerCase()}{bad === 1 ? "" : "s"}</span> : null}
-            {warned > 0 ? <span className="text-accent-ink"> · {warned} con avisos</span> : null}
+            {t.verify.filesVerified(reports.length)}
+            {bad > 0 ? <span className="text-danger"> · {t.verify.damaged(bad)}</span> : null}
+            {warned > 0 ? <span className="text-accent-ink"> · {t.verify.withWarnings(warned)}</span> : null}
           </p>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-1">
             <ReportList reports={reports} />
@@ -151,9 +153,8 @@ export function VerifyPanel({ checks }: { checks: IntegrityChecks }) {
         </>
       ) : !running ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <EmptyState icon={<IconShield className="h-6 w-6" />} title="Sin verificaciones">
-            Comprueba que cada vídeo, audio o subtítulo se reproduce entero: trozos repetidos o solapados, saltos,
-            cortes, errores de imagen o sonido y subtítulos con tiempos imposibles.
+          <EmptyState icon={<IconShield className="h-6 w-6" />} title={t.verify.emptyTitle}>
+            {t.verify.emptyBody}
           </EmptyState>
         </div>
       ) : null}

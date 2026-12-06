@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useI18n } from "./i18n";
 import { IconChevronDown, IconFolder, IconX } from "./icons";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
@@ -214,17 +215,18 @@ export function CommandBar({ main, meta, panel }: { main: ReactNode; meta: React
 
 /** Carpeta de destino; mismo sitio y aspecto en todas las vistas. */
 export function FolderButton({ path, onClick }: { path: string; onClick: () => void }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
       onClick={onClick}
-      title={path ? `Guardar en ${path}. Pulsa para cambiarla.` : "Elegir carpeta de destino"}
+      title={path ? t.folder.saveInTitle(path) : t.folder.chooseTitle}
       className={`${buttonClass("ghost")} ml-auto min-w-0 max-w-[50%]`}
     >
       <IconFolder className="h-3.5 w-3.5 shrink-0" />
-      <span className="shrink-0">Guardar en</span>
+      <span className="shrink-0">{t.folder.saveIn}</span>
       <span className={`min-w-0 truncate ${path ? "text-ink" : "font-medium text-accent-ink"}`}>
-        {path || "elegir carpeta…"}
+        {path || t.folder.choose}
       </span>
     </button>
   );
@@ -239,6 +241,7 @@ export function MessageBar({
   children: ReactNode;
   onDismiss?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
@@ -251,7 +254,7 @@ export function MessageBar({
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Cerrar aviso"
+          aria-label={t.common.closeNotice}
           className="-mr-1.5 rounded p-1 opacity-70 hover:bg-black/5 hover:opacity-100"
         >
           <IconX className="h-3.5 w-3.5" />
@@ -369,6 +372,7 @@ export function DialogHeader({
   onClose?: () => void;
   closeDisabled?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <header className="flex items-start gap-4 px-5 pb-3 pt-4">
       <div className="min-w-0 flex-1">
@@ -382,7 +386,7 @@ export function DialogHeader({
           type="button"
           onClick={onClose}
           disabled={closeDisabled}
-          aria-label="Cerrar"
+          aria-label={t.common.close}
           className={`${buttonClass("ghost")} -mr-2 -mt-0.5 w-7 px-0`}
         >
           <IconX className="h-4 w-4" />

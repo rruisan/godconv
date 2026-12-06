@@ -92,10 +92,7 @@ fn read_log(path: &Path) -> LogState {
 pub(super) fn install_blocking(caps: &[&(&str, &str, &str)]) {
     let dir = std::env::temp_dir().join(format!("godconv-ocr-{}", uuid::Uuid::new_v4()));
     if let Err(err) = std::fs::create_dir_all(&dir) {
-        update_status(|s| {
-            s.errors
-                .push(format!("No se pudo preparar el instalador: {err}"))
-        });
+        update_status(|s| s.errors.push(prepare_err(&err)));
         return;
     }
     let log = dir.join("install.log");
@@ -103,10 +100,7 @@ pub(super) fn install_blocking(caps: &[&(&str, &str, &str)]) {
     let written = write_ps1(&ps1, &install_script(caps, &dir))
         .and_then(|_| write_ps1(&dir.join("worker.ps1"), WORKER_SCRIPT));
     if let Err(err) = written {
-        update_status(|s| {
-            s.errors
-                .push(format!("No se pudo preparar el instalador: {err}"))
-        });
+        update_status(|s| s.errors.push(prepare_err(&err)));
         let _ = std::fs::remove_dir_all(&dir);
         return;
     }
@@ -129,7 +123,12 @@ pub(super) fn install_blocking(caps: &[&(&str, &str, &str)]) {
     let mut child = match child {
         Ok(child) => child,
         Err(err) => {
-            update_status(|s| s.errors.push(format!("No se pudo abrir PowerShell: {err}")));
+            update_status(|s| {
+                s.errors.push(tr!(
+                    "No se pudo abrir PowerShell: {err}",
+                    "Could not open PowerShell: {err}"
+                ))
+            });
             let _ = std::fs::remove_dir_all(&dir);
             return;
         }
@@ -171,8 +170,13 @@ pub(super) fn install_blocking(caps: &[&(&str, &str, &str)]) {
             let _ = std::fs::write(dir.join("cancel"), b"1");
             let _ = child.kill();
             update_status(|s| {
-                s.errors
-                    .push("La instalación tardó demasiado y se canceló.".into())
+                s.errors.push(
+                    tr_str!(
+                        "La instalación tardó demasiado y se canceló.",
+                        "The installation took too long and was cancelled."
+                    )
+                    .into(),
+                )
             });
             break None;
         }
@@ -209,11 +213,21 @@ pub(super) fn install_blocking(caps: &[&(&str, &str, &str)]) {
         if !state.began {
             if code == Some(ERROR_CANCELLED) {
                 s.denied = true;
-                s.errors
-                    .push("No se concedieron los permisos de administrador.".into());
+                s.errors.push(
+                    tr_str!(
+                        "No se concedieron los permisos de administrador.",
+                        "Administrator permission was not granted."
+                    )
+                    .into(),
+                );
             } else {
-                s.errors
-                    .push("El instalador de Windows no llegó a arrancar.".into());
+                s.errors.push(
+                    tr_str!(
+                        "El instalador de Windows no llegó a arrancar.",
+                        "The Windows installer never started."
+                    )
+                    .into(),
+                );
             }
         }
         for (cap, msg) in &state.failed {
@@ -236,12 +250,22 @@ pub(super) fn install_blocking(caps: &[&(&str, &str, &str)]) {
                 .map(|cap| label_of(cap))
                 .collect();
             if !skipped.is_empty() {
-                s.errors
-                    .push(format!("No se llegó a instalar: {}.", skipped.join(", ")));
+                let skipped = skipped.join(", ");
+                s.errors.push(tr!(
+                    "No se llegó a instalar: {skipped}.",
+                    "Never got installed: {skipped}."
+                ));
             }
         }
     });
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn prepare_err(err: &std::io::Error) -> String {
+    tr!(
+        "No se pudo preparar el instalador: {err}",
+        "Could not prepare the installer: {err}"
+    )
 }
 
 fn write_ps1(path: &Path, script: &str) -> std::io::Result<()> {
@@ -254,24 +278,28 @@ fn write_ps1(path: &Path, script: &str) -> std::io::Result<()> {
 fn friendly_error(msg: &str, reboot_pending: bool) -> String {
     let mut words = msg.split_whitespace();
     match words.next() {
-        Some("cancelled") => return "cancelado.".into(),
+        Some("cancelled") => return tr_str!("cancelado.", "cancelled.").into(),
         Some("stalled") => {
             let at = words
                 .next()
                 .and_then(|p| p.parse::<i32>().ok())
                 .filter(|p| *p >= 0)
-                .map(|p| format!(" en el {p}%"))
+                .map(|p| tr!(" en el {p}%", " at {p}%"))
                 .unwrap_or_default();
             let mins = STALL_SECS / 60;
             return if reboot_pending {
-                format!(
+                tr!(
                     "Windows Update dejó la descarga parada{at} durante {mins} min. Windows tiene actualizaciones \
-                     pendientes de reinicio y hasta entonces no entrega componentes: reinicia el PC y vuelve a intentarlo."
+                     pendientes de reinicio y hasta entonces no entrega componentes: reinicia el PC y vuelve a intentarlo.",
+                    "Windows Update left the download stuck{at} for {mins} min. Windows has updates waiting for a \
+                     restart and won't deliver components until then: restart the PC and try again."
                 )
             } else {
-                format!(
+                tr!(
                     "Windows Update dejó la descarga parada{at} durante {mins} min. Suele pasar mientras instala \
-                     otras actualizaciones: prueba otra vez en un rato o tras reiniciar."
+                     otras actualizaciones: prueba otra vez en un rato o tras reiniciar.",
+                    "Windows Update left the download stuck{at} for {mins} min. This often happens while it \
+                     installs other updates: try again in a while or after restarting."
                 )
             };
         }
@@ -279,15 +307,26 @@ fn friendly_error(msg: &str, reboot_pending: bool) -> String {
     }
     let lower = msg.to_ascii_lowercase();
     if lower.contains("0x800f0954") || lower.contains("0x800f0950") {
-        return "este equipo no puede descargar componentes de Windows Update (directiva de empresa/WSUS)."
-            .into();
+        return tr_str!(
+            "este equipo no puede descargar componentes de Windows Update (directiva de empresa/WSUS).",
+            "this PC can't download components from Windows Update (company policy/WSUS)."
+        )
+        .into();
     }
     if lower.contains("0x80240438") || lower.contains("0x8024402c") || lower.contains("0x80072ee7")
     {
-        return "no hay conexión con Windows Update.".into();
+        return tr_str!(
+            "no hay conexión con Windows Update.",
+            "can't connect to Windows Update."
+        )
+        .into();
     }
     if msg.trim().is_empty() {
-        return "Windows no dio detalles del fallo.".into();
+        return tr_str!(
+            "Windows no dio detalles del fallo.",
+            "Windows gave no details about the failure."
+        )
+        .into();
     }
     msg.trim().to_string()
 }
@@ -306,6 +345,19 @@ mod tests {
         assert!(friendly_error("stalled 48", true).contains("reinicia el PC"));
         assert!(!friendly_error("stalled -1", false).contains('%'));
         assert_eq!(friendly_error("cancelled -1", false), "cancelado.");
+    }
+
+    #[test]
+    fn explains_stalls_and_cancels_in_english() {
+        crate::i18n::tests::english();
+        assert!(friendly_error("stalled 48", true).contains("stuck at 48%"));
+        assert!(friendly_error("stalled 48", true).contains("restart the PC"));
+        assert!(!friendly_error("stalled -1", false).contains('%'));
+        assert_eq!(friendly_error("cancelled -1", false), "cancelled.");
+        assert_eq!(
+            friendly_error("Error 0x800f0954", false),
+            "this PC can't download components from Windows Update (company policy/WSUS)."
+        );
     }
 
     /// `cargo test scripts_parse -- --ignored`: valida la sintaxis sin lanzar UAC.

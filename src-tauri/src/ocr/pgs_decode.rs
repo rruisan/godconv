@@ -21,7 +21,11 @@ pub fn decode_sup_streaming(
     // que apenas ocupa barra: si no, el ETA arranca absurdamente optimista.
     let segments = scan_segments(data, &mut |frac, ms| progress(frac * 0.01, ms));
     if segments.is_empty() {
-        return Err("No se encontraron segmentos PGS (cabecera PG) en el archivo.".into());
+        return Err(tr_str!(
+            "No se encontraron segmentos PGS (cabecera PG) en el archivo.",
+            "No PGS segments (PG header) were found in the file."
+        )
+        .into());
     }
     build_frames_streaming(
         &segments,

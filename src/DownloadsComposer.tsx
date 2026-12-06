@@ -51,7 +51,9 @@ import {
   fieldClass,
   selectClass,
 } from "./ui";
-import { DEPTH_OPTIONS } from "./integrity";
+import { useI18n } from "./i18n";
+import type { Messages } from "./i18n/es";
+import { depthOptions } from "./integrity";
 import type {
   AutoVerify,
   DownloadAddKind,
@@ -83,21 +85,22 @@ interface Props {
   onSubmit: () => void;
 }
 
-function torrentSummary(torrent: TorrentDownloadOptions) {
+function torrentSummary(torrent: TorrentDownloadOptions, t: Messages) {
+  const text = t.composer.torrentSummary;
   const bits = [
-    `${FILE_FILTER_LABEL[torrent.fileFilter]}${torrent.skipSamples ? " sin samples" : ""}`,
-    torrent.startPaused ? "en pausa" : "empieza al añadir",
+    `${FILE_FILTER_LABEL[torrent.fileFilter]}${torrent.skipSamples ? text.noSamples : ""}`,
+    torrent.startPaused ? text.paused : text.startsOnAdd,
   ];
   const audio = extractModeLabel(torrent.extractAudio);
   if (audio) {
     bits.push(
       audio === "original"
-        ? "extrae audio original"
-        : `extrae audio ${audio} ${EXTRACT_QUALITY_LABEL[torrent.extractAudioQuality].toLowerCase()}`,
+        ? text.audioOriginal
+        : text.audio(audio, EXTRACT_QUALITY_LABEL[torrent.extractAudioQuality].toLowerCase()),
     );
   }
   const subs = extractModeLabel(torrent.extractSubtitles);
-  if (subs) bits.push(subs === "original" ? "extrae subs originales" : `extrae subs ${subs}`);
+  if (subs) bits.push(subs === "original" ? text.subsOriginal : text.subs(subs));
   return bits.join(" · ");
 }
 
@@ -125,6 +128,8 @@ export function DownloadsComposer({
   onBrowseTorrent,
   onSubmit,
 }: Props) {
+  const { t } = useI18n();
+  const text = t.composer.bar;
   const isMedia = mode === "media";
   const [open, setOpen] = useState(false);
   const detected = detectAddKind(source);
@@ -157,25 +162,25 @@ export function DownloadsComposer({
     <>
       <Segmented
         size="md"
-        label="Tipo de descarga"
+        label={text.kindLabel}
         value={mode}
         onChange={onMode}
         options={[
           {
             value: "media",
-            title: "Vídeo o audio de YouTube y otras webs",
+            title: text.mediaTitle,
             label: (
               <>
-                <IconGlobe className="h-4 w-4" /> YouTube y webs
+                <IconGlobe className="h-4 w-4" /> {text.mediaLabel}
               </>
             ),
           },
           {
             value: "torrent",
-            title: "Magnet, infohash o archivo .torrent",
+            title: text.torrentTitle,
             label: (
               <>
-                <IconMagnet className="h-4 w-4" /> Torrent
+                <IconMagnet className="h-4 w-4" /> {text.torrentLabel}
               </>
             ),
           },
@@ -194,9 +199,9 @@ export function DownloadsComposer({
             const kind = detectAddKind(text);
             if (kind && kind !== mode) onMode(kind);
           }}
-          placeholder={isMedia ? "Pega un enlace de YouTube, TikTok, Vimeo, Twitch, X…" : "Pega un magnet, un infohash o la URL de un .torrent"}
+          placeholder={isMedia ? text.mediaPlaceholder : text.torrentPlaceholder}
           spellCheck={false}
-          aria-label={isMedia ? "Enlace de vídeo" : "Magnet o torrent"}
+          aria-label={isMedia ? text.mediaAria : text.torrentAria}
           className={`${fieldClass} w-full pl-9 pr-24`}
         />
         {detectedLabel ? (
@@ -209,12 +214,12 @@ export function DownloadsComposer({
       {isMedia ? null : (
         <button type="button" onClick={onBrowseTorrent} className={buttonClass("secondary", "md")}>
           <IconFiles className="h-4 w-4 text-mute" />
-          Abrir .torrent…
+          {text.openTorrent}
         </button>
       )}
       <button type="submit" disabled={busy || !ready} className={`${buttonClass("primary", "md")} min-w-[112px]`}>
         <IconPlus className="h-4 w-4" />
-        {busy ? "Añadiendo…" : isMedia ? "Descargar" : "Añadir"}
+        {busy ? text.adding : isMedia ? text.download : text.add}
       </button>
     </>
   );
@@ -224,7 +229,7 @@ export function DownloadsComposer({
       {isMedia ? (
         <span className="mr-1 pl-1.5">
           <Segmented
-            label="Qué descargar"
+            label={text.whatToDownload}
             value={media.kind}
             onChange={(kind) => onMedia({ ...media, kind })}
             options={[
@@ -232,7 +237,7 @@ export function DownloadsComposer({
                 value: "video",
                 label: (
                   <>
-                    <IconFilm className="h-3.5 w-3.5" /> Vídeo
+                    <IconFilm className="h-3.5 w-3.5" /> {text.video}
                   </>
                 ),
               },
@@ -240,7 +245,7 @@ export function DownloadsComposer({
                 value: "audio",
                 label: (
                   <>
-                    <IconMusic className="h-3.5 w-3.5" /> Sólo audio
+                    <IconMusic className="h-3.5 w-3.5" /> {text.audioOnly}
                   </>
                 ),
               },
@@ -252,12 +257,12 @@ export function DownloadsComposer({
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        title={open ? "Ocultar opciones" : "Cambiar opciones de descarga"}
+        title={open ? text.hideOptions : text.changeOptions}
         className={`${buttonClass("ghost")} min-w-0 ${open ? "bg-hover text-ink" : ""}`}
       >
         <IconSliders className="h-3.5 w-3.5 shrink-0" />
-        <span className="shrink-0 text-ink">Opciones</span>
-        <span className="min-w-0 truncate text-faint">{isMedia ? mediaSummary(media) : torrentSummary(torrent)}</span>
+        <span className="shrink-0 text-ink">{text.options}</span>
+        <span className="min-w-0 truncate text-faint">{isMedia ? mediaSummary(media) : torrentSummary(torrent, t)}</span>
         <IconChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       <FolderButton path={downloadDir} onClick={onBrowseFolder} />
@@ -280,9 +285,7 @@ export function DownloadsComposer({
       </div>
       <div className="flex items-center gap-3 px-4 pb-3">
         <p className="min-w-0 flex-1 truncate text-[11px] text-faint">
-          {isMedia
-            ? "Se aplican a los próximos enlaces y se recuerdan entre sesiones."
-            : "Son los valores por defecto al añadir un torrent. Las pistas se extraen cuando termina."}
+          {isMedia ? text.mediaFooter : text.torrentFooter}
         </p>
         <button
           type="button"
@@ -291,7 +294,7 @@ export function DownloadsComposer({
           }
           className={buttonClass("ghost")}
         >
-          Restablecer
+          {text.reset}
         </button>
       </div>
     </div>
@@ -318,37 +321,29 @@ interface AutoVerifyProps {
   onAutoVerify: (next: AutoVerify) => void;
 }
 
-const AUTO_VERIFY_HINT: Record<IntegrityDepth, string> = {
-  quick: "Revisa las marcas de tiempo de todo el archivo y decodifica muestras: unos segundos por archivo.",
-  standard: "Decodifica el vídeo y el audio enteros: uno o dos minutos por episodio.",
-  thorough: "Decodifica cada fotograma y comprueba los CRC del audio: lo más lento.",
-};
-
 /** Comprobación al terminar cada descarga. Es un ajuste general: vale para torrents y webs. */
 function AutoVerifySection({ autoVerify, onAutoVerify, torrent }: AutoVerifyProps & { torrent: boolean }) {
+  const { t } = useI18n();
+  const text = t.composer.verify;
   const lastLevel = useRef<IntegrityDepth>(autoVerify === "off" ? "standard" : autoVerify);
   if (autoVerify !== "off") lastLevel.current = autoVerify;
   return (
     <OptionSection
-      title="Verificar"
+      title={text.title}
       enabled={autoVerify !== "off"}
       onToggle={(on) => onAutoVerify(on ? lastLevel.current : "off")}
-      off={
-        torrent
-          ? "Al terminar, comprueba que cada pieza coincide con el torrent (y repara las que no) y que los vídeos se reproducen enteros."
-          : "Al terminar, comprueba que cada vídeo y audio se reproduce entero, sin saltos, trozos repetidos ni cortes."
-      }
+      off={torrent ? text.offTorrent : text.offMedia}
     >
       {autoVerify !== "off" ? (
-        <Field label="Nivel">
+        <Field label={text.level}>
           <Segmented
             value={autoVerify}
             onChange={onAutoVerify}
-            options={DEPTH_OPTIONS.map(({ value, label, title }) => ({ value, label, title }))}
+            options={depthOptions()}
           />
           <p className="mt-1.5 text-[11px] leading-snug text-faint">
-            {torrent ? "Comprueba todas las piezas del torrent. " : ""}
-            {AUTO_VERIFY_HINT[autoVerify]}
+            {torrent ? text.torrentPieces : ""}
+            {text.hints[autoVerify]}
           </p>
         </Field>
       ) : null}
@@ -365,6 +360,8 @@ function MediaOptionsPanel({
   media: MediaDownloadOptions;
   onMedia: (next: MediaDownloadOptions) => void;
 } & AutoVerifyProps) {
+  const { t } = useI18n();
+  const text = t.composer.media;
   const lastSubMode = useRef<MediaSubtitles>(media.subtitles === "none" ? "embed" : media.subtitles);
   if (media.subtitles !== "none") lastSubMode.current = media.subtitles;
   const langs = parseSubLangs(media.subLangs);
@@ -384,8 +381,8 @@ function MediaOptionsPanel({
   return (
     <div className="grid gap-x-10 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-4">
       {isVideo ? (
-        <OptionSection title="Vídeo">
-          <Field label="Calidad máxima">
+        <OptionSection title={text.video}>
+          <Field label={text.maxQuality}>
             <select
               value={media.quality}
               onChange={(e) => onMedia({ ...media, quality: e.target.value as MediaDownloadOptions["quality"] })}
@@ -398,7 +395,7 @@ function MediaOptionsPanel({
               ))}
             </select>
           </Field>
-          <Field label="Contenedor">
+          <Field label={text.container}>
             <Segmented
               value={media.container}
               onChange={(container) => onMedia({ ...media, container })}
@@ -407,15 +404,15 @@ function MediaOptionsPanel({
           </Field>
         </OptionSection>
       ) : (
-        <OptionSection title="Audio">
-          <Field label="Formato">
+        <OptionSection title={text.audio}>
+          <Field label={text.format}>
             <Segmented
               value={media.audioFormat}
               onChange={(audioFormat) => onMedia({ ...media, audioFormat })}
               options={MEDIA_AUDIO_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
             />
           </Field>
-          <Field label={lossless ? "Calidad · sin pérdida" : "Calidad"}>
+          <Field label={lossless ? text.qualityLossless : text.quality}>
             <Segmented
               disabled={lossless}
               value={media.audioQuality}
@@ -427,41 +424,34 @@ function MediaOptionsPanel({
       )}
 
       <OptionSection
-        title="Subtítulos"
+        title={text.subtitles}
         enabled={media.subtitles !== "none"}
         onToggle={(on) => onMedia({ ...media, subtitles: on ? restoreSubs : "none" })}
-        off={
-          isVideo
-            ? "Actívalo para bajar los subtítulos del vídeo, dentro del archivo o aparte."
-            : "Actívalo para bajar los subtítulos junto al audio."
-        }
+        off={isVideo ? text.subsOffVideo : text.subsOffAudio}
       >
-        <Field label="Guardar como">
+        <Field label={text.saveAs}>
           <Segmented
             value={subMode}
             onChange={(subtitles) => onMedia({ ...media, subtitles })}
             options={[
               ...(isVideo
-                ? [{ value: "embed" as const, label: "En el vídeo", title: "Incrustados como pista del vídeo" }]
+                ? [{ value: "embed" as const, label: text.inVideo, title: text.inVideoTitle }]
                 : []),
               ...MEDIA_SUBTITLE_FILE_OPTIONS.map((item) => ({
                 value: item.value,
                 label: item.label,
-                title:
-                  item.value === "original"
-                    ? "Archivo aparte en el formato que dé la web"
-                    : `Archivo .${item.value} aparte`,
+                title: item.value === "original" ? text.originalFileTitle : text.fileTitle(item.value),
               })),
             ]}
           />
         </Field>
-        <Field label={`Idiomas · ${subLangsLabel(media.subLangs)}`}>
+        <Field label={text.languages(subLangsLabel(media.subLangs))}>
           <div className="flex flex-wrap gap-1">
             <LangChip
               active={langs === "all"}
               onClick={() => onMedia({ ...media, subLangs: langs === "all" ? "es.*,en.*" : "all" })}
             >
-              Todos
+              {text.allLanguages}
             </LangChip>
             {SUB_LANGUAGES.map((lang) => (
               <LangChip
@@ -479,34 +469,32 @@ function MediaOptionsPanel({
           <Switch
             checked={media.autoSubs}
             onChange={(autoSubs) => onMedia({ ...media, autoSubs })}
-            label="Incluir generados automáticamente"
+            label={text.autoSubs}
           />
         ) : null}
-        <Field label="Origen">
+        <Field label={text.source}>
           <Segmented
             value={media.subSource}
             onChange={(subSource) => onMedia({ ...media, subSource })}
             options={[
               {
                 value: "download" as const,
-                label: "Descargar",
-                title: isVideo
-                  ? "Los de la web; si YouTube los rechaza, el vídeo se queda sin ellos"
-                  : "Los de la web; si YouTube los rechaza, el audio se queda sin ellos",
+                label: text.sourceDownload,
+                title: isVideo ? text.sourceDownloadVideoTitle : text.sourceDownloadAudioTitle,
               },
-              { value: "fallback" as const, label: "Descargar + IA", title: "Los de la web y, si faltan, se generan en este equipo con Whisper" },
-              { value: "local" as const, label: "Solo IA", title: "Se generan en este equipo con Whisper, sin pedirlos a la web" },
+              { value: "fallback" as const, label: text.sourceFallback, title: text.sourceFallbackTitle },
+              { value: "local" as const, label: text.sourceLocal, title: text.sourceLocalTitle },
             ]}
           />
           {media.subSource !== "download" ? (
             <span className="mt-1 block text-[11px] leading-snug text-faint">
-              Whisper local · descarga 1,3 GB la primera vez
-              {speakerMarks !== "off" ? " (+57 MB para separar hablantes)" : ""}
+              {text.whisperNote}
+              {speakerMarks !== "off" ? text.whisperSpeakers : ""}
             </span>
           ) : null}
         </Field>
         {media.subSource !== "download" ? (
-          <Field label="Calidad de la transcripción">
+          <Field label={text.transcribeQuality}>
             <select
               value={asTranscribeQuality(media.transcribeQuality)}
               onChange={(e) =>
@@ -533,7 +521,7 @@ function MediaOptionsPanel({
           </Field>
         ) : null}
         {media.subSource !== "download" ? (
-          <Field label="Hablantes">
+          <Field label={text.speakers}>
             <Segmented
               value={speakerMarks}
               onChange={(next) => onMedia({ ...media, speakerMarks: next })}
@@ -549,7 +537,7 @@ function MediaOptionsPanel({
                   value={asSpeakerCount(media.speakerCount)}
                   onChange={(e) => onMedia({ ...media, speakerCount: asSpeakerCount(e.target.value) })}
                   className={`${selectClass} w-full`}
-                  title="Si sabes cuántas personas hablan, la separación acierta mucho más"
+                  title={text.speakerCountTitle}
                 >
                   {SPEAKER_COUNT_OPTIONS.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -559,7 +547,7 @@ function MediaOptionsPanel({
                 </select>
                 <p className="text-[11px] leading-snug text-faint">
                   {SPEAKER_MARK_OPTIONS.find((item) => item.value === speakerMarks)?.detail}
-                  {media.subSource === "fallback" ? " Solo en los subtítulos que genera la IA." : ""}
+                  {media.subSource === "fallback" ? text.onlyAiSubs : ""}
                 </p>
               </>
             ) : null}
@@ -567,29 +555,29 @@ function MediaOptionsPanel({
         ) : null}
       </OptionSection>
 
-      <OptionSection title="Extras">
+      <OptionSection title={text.extras}>
         <Switch
           checked={media.playlist}
           onChange={(playlist) => onMedia({ ...media, playlist })}
-          label="Lista completa"
-          hint="Si el enlace es de una lista"
+          label={text.playlist}
+          hint={text.playlistHint}
         />
         <Switch
           checked={media.embedThumbnail}
           onChange={(embedThumbnail) => onMedia({ ...media, embedThumbnail })}
-          label={isVideo ? "Incrustar miniatura" : "Incrustar carátula"}
+          label={isVideo ? text.embedThumbnail : text.embedCover}
         />
         {isVideo ? (
           <Switch
             checked={media.embedChapters}
             onChange={(embedChapters) => onMedia({ ...media, embedChapters })}
-            label="Incrustar capítulos"
+            label={text.embedChapters}
           />
         ) : null}
         <Switch
           checked={media.sponsorblock}
           onChange={(sponsorblock) => onMedia({ ...media, sponsorblock })}
-          label="Quitar patrocinios"
+          label={text.sponsors}
           hint="SponsorBlock · YouTube"
         />
       </OptionSection>
@@ -636,6 +624,8 @@ function TorrentOptionsPanel({
   torrent: TorrentDownloadOptions;
   onTorrent: (next: TorrentDownloadOptions) => void;
 } & AutoVerifyProps) {
+  const { t } = useI18n();
+  const text = t.composer.torrent;
   const lastAudio = useRef<TorrentAudioExtract>(torrent.extractAudio === "none" ? "original" : torrent.extractAudio);
   const lastSubs = useRef<TorrentSubExtract>(torrent.extractSubtitles === "none" ? "srt" : torrent.extractSubtitles);
   if (torrent.extractAudio !== "none") lastAudio.current = torrent.extractAudio;
@@ -643,56 +633,56 @@ function TorrentOptionsPanel({
 
   return (
     <div className="grid gap-x-10 gap-y-6 @xl:grid-cols-2 @4xl:grid-cols-3 @6xl:grid-cols-5">
-      <OptionSection title="Archivos">
-        <Field label="Marcar al abrir">
+      <OptionSection title={text.files}>
+        <Field label={text.markOnOpen}>
           <Segmented
             value={torrent.fileFilter}
             onChange={(fileFilter) => onTorrent({ ...torrent, fileFilter })}
             options={[
-              { value: "all", label: "Todos" },
-              { value: "video", label: "Vídeo" },
-              { value: "audio", label: "Audio" },
+              { value: "all", label: text.filterAll },
+              { value: "video", label: text.filterVideo },
+              { value: "audio", label: text.filterAudio },
             ]}
           />
         </Field>
         <Switch
           checked={torrent.skipSamples}
           onChange={(skipSamples) => onTorrent({ ...torrent, skipSamples })}
-          label="Omitir samples y proofs"
-          hint="Desmarca Sample/, Proof/ y *sample*."
+          label={text.skipSamples}
+          hint={text.skipSamplesHint}
         />
       </OptionSection>
 
-      <OptionSection title="Descarga">
-        <Field label="Al añadir">
+      <OptionSection title={text.download}>
+        <Field label={text.onAdd}>
           <Segmented
             value={torrent.startPaused ? "paused" : "now"}
             onChange={(value) => onTorrent({ ...torrent, startPaused: value === "paused" })}
             options={[
-              { value: "now", label: "Empezar ya" },
-              { value: "paused", label: "En pausa" },
+              { value: "now", label: text.startNow },
+              { value: "paused", label: text.paused },
             ]}
           />
         </Field>
         <label className="flex flex-col gap-1.5">
-          <FieldLabel>Subcarpeta</FieldLabel>
+          <FieldLabel>{text.subFolder}</FieldLabel>
           <input
             value={torrent.subFolder ?? ""}
             onChange={(e) => onTorrent({ ...torrent, subFolder: e.target.value })}
-            placeholder="Nombre del torrent"
+            placeholder={text.subFolderPlaceholder}
             className={`${selectClass} max-w-[280px] placeholder:text-faint`}
           />
         </label>
       </OptionSection>
 
       <OptionSection
-        title="Extraer audio"
+        title={text.extractAudio}
         enabled={torrent.extractAudio !== "none"}
         onToggle={(on) => onTorrent({ ...torrent, extractAudio: on ? lastAudio.current : "none" })}
-        off="Al terminar, saca las pistas de audio de cada vídeo a archivos sueltos."
+        off={text.extractAudioOff}
       >
         <label className="flex flex-col gap-1.5">
-          <FieldLabel>Formato</FieldLabel>
+          <FieldLabel>{text.format}</FieldLabel>
           <select
             value={torrent.extractAudio}
             onChange={(e) => onTorrent({ ...torrent, extractAudio: e.target.value as TorrentAudioExtract })}
@@ -706,7 +696,7 @@ function TorrentOptionsPanel({
           </select>
         </label>
         {torrent.extractAudio !== "original" ? (
-          <Field label="Calidad">
+          <Field label={text.quality}>
             <Segmented
               value={torrent.extractAudioQuality}
               onChange={(extractAudioQuality: Quality) => onTorrent({ ...torrent, extractAudioQuality })}
@@ -717,24 +707,23 @@ function TorrentOptionsPanel({
             />
             {torrent.extractAudioQuality === "original" && (
               <p className="mt-1.5 text-[11px] text-faint">
-                Máxima copia la pista tal cual (sin recodificar): recodificar no mejora el audio y
-                suele pesar más. El formato elegido solo se aplica en Alta y Media.
+                {text.maxQualityNote}
               </p>
             )}
           </Field>
         ) : (
-          <p className="text-[11px] text-faint">Copia la pista tal cual, sin recodificar.</p>
+          <p className="text-[11px] text-faint">{text.copyNote}</p>
         )}
       </OptionSection>
 
       <OptionSection
-        title="Extraer subtítulos"
+        title={text.extractSubs}
         enabled={torrent.extractSubtitles !== "none"}
         onToggle={(on) => onTorrent({ ...torrent, extractSubtitles: on ? lastSubs.current : "none" })}
-        off="Al terminar, saca los subtítulos de cada vídeo a archivos sueltos."
+        off={text.extractSubsOff}
       >
         <label className="flex flex-col gap-1.5">
-          <FieldLabel>Formato</FieldLabel>
+          <FieldLabel>{text.format}</FieldLabel>
           <select
             value={torrent.extractSubtitles}
             onChange={(e) => onTorrent({ ...torrent, extractSubtitles: e.target.value as TorrentSubExtract })}
@@ -747,7 +736,7 @@ function TorrentOptionsPanel({
             ))}
           </select>
         </label>
-        <p className="text-[11px] text-faint">También marca los subtítulos sueltos que traiga el torrent.</p>
+        <p className="text-[11px] text-faint">{text.sidecarNote}</p>
       </OptionSection>
 
       <AutoVerifySection autoVerify={autoVerify} onAutoVerify={onAutoVerify} torrent />

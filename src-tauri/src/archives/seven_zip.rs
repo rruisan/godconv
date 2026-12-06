@@ -5,7 +5,7 @@
 //! se usa el 7-Zip instalado. Antes de extraer se lista el contenido y se rechaza lo
 //! inseguro (rutas que salen del destino, enlaces) o lo cifrado.
 
-use crate::archives::errors::{io_err, tool_err};
+use crate::archives::errors::{io_err, links_err, password_err, slip_err, tool_err};
 use crate::infra::ffmpeg::lower_priority;
 use crate::infra::sidecar::resolve_bin_path;
 use crate::shared::paths::{is_within, safe_join};
@@ -27,12 +27,15 @@ pub(super) fn available() -> bool {
 
 /// Extrae `archive` en `temp`. `kind` solo sirve para los mensajes ("RAR", "7z").
 pub(super) fn extract(archive: &Path, temp: &Path, kind: &str) -> Result<(), String> {
-    let seven = find_7zip()
-        .ok_or_else(|| format!("Falta 7-Zip para abrir el {kind}. Ejecuta: npm run fetch-tools"))?;
+    let seven = find_7zip().ok_or_else(|| {
+        tr!(
+            "Falta 7-Zip para abrir el {kind}. Ejecuta: npm run fetch-tools",
+            "7-Zip is missing to open the {kind}. Run: npm run fetch-tools"
+        )
+    })?;
     // Sin `-ba`: así el listado incluye la cabecera del archivo, donde 7-Zip anota
     // errores como "Missing volume" (con `-ba` solo devuelve un código de error).
-    let listing = run(&seven, &["l", "-slt"], archive, None)
-        .map_err(|e| format!("No se pudo ejecutar 7-Zip: {e}"))?;
+    let listing = run(&seven, &["l", "-slt"], archive, None).map_err(run_err)?;
     if !succeeded(&listing) {
         return Err(tool_err(kind, &combined(&listing)));
     }
@@ -43,8 +46,8 @@ pub(super) fn extract(archive: &Path, temp: &Path, kind: &str) -> Result<(), Str
         kind,
     )?;
 
-    let extracted = run(&seven, &["x", "-y", "-bso0", "-bsp0"], archive, Some(temp))
-        .map_err(|e| format!("No se pudo ejecutar 7-Zip: {e}"))?;
+    let extracted =
+        run(&seven, &["x", "-y", "-bso0", "-bsp0"], archive, Some(temp)).map_err(run_err)?;
     if !succeeded(&extracted) {
         return Err(tool_err(kind, &combined(&extracted)));
     }
@@ -56,6 +59,13 @@ pub(super) fn extract(archive: &Path, temp: &Path, kind: &str) -> Result<(), Str
         );
     }
     verify_tree(temp, temp)
+}
+
+fn run_err(err: std::io::Error) -> String {
+    tr!(
+        "No se pudo ejecutar 7-Zip: {err}",
+        "Could not run 7-Zip: {err}"
+    )
 }
 
 fn find_7zip() -> Option<PathBuf> {
@@ -180,12 +190,10 @@ fn check_entries(listing: &str, archive: &Path, temp: &Path, kind: &str) -> Resu
             continue;
         }
         if entry.encrypted {
-            return Err(format!("El {kind} está protegido con contraseña."));
+            return Err(password_err(kind));
         }
         if entry.link {
-            return Err(format!(
-                "El {kind} contiene enlaces, se aborta por seguridad."
-            ));
+            return Err(links_err(kind));
         }
         safe_join(temp, &entry.path)?;
     }
@@ -198,11 +206,14 @@ fn verify_tree(root: &Path, dir: &Path) -> Result<(), String> {
         let entry = entry.map_err(io_err)?;
         let path = entry.path();
         if !is_within(root, &path) {
-            return Err("La ruta sale de la carpeta de destino (zip-slip).".into());
+            return Err(slip_err());
         }
         let meta = fs::symlink_metadata(&path).map_err(io_err)?;
         if meta.file_type().is_symlink() || is_reparse_point(&meta) {
-            return Err("El archivo contiene enlaces, se aborta por seguridad.".into());
+            return Err(tr!(
+                "El archivo contiene enlaces, se aborta por seguridad.",
+                "The archive contains links; aborting for safety."
+            ));
         }
         if meta.is_dir() {
             verify_tree(root, &path)?;

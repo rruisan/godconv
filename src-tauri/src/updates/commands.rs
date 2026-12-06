@@ -40,10 +40,18 @@ pub async fn update_check(
             exit_app.cleanup_before_exit();
         })
         .build()
-        .map_err(|e| format!("No se pudo preparar el actualizador: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                "No se pudo preparar el actualizador: {e}",
+                "Could not set up the updater: {e}"
+            )
+        })?;
     let found = updater.check().await.map_err(|e| {
         tracing::warn!("comprobando actualizaciones: {e}");
-        format!("No se pudo comprobar si hay versión nueva: {e}")
+        tr!(
+            "No se pudo comprobar si hay versión nueva: {e}",
+            "Could not check for a new version: {e}"
+        )
     })?;
     let info = found.as_ref().map(|update| UpdateInfo {
         version: update.version.clone(),
@@ -64,12 +72,13 @@ pub async fn update_install(
     pending: State<'_, PendingUpdate>,
     on_event: Channel<InstallEvent>,
 ) -> Result<(), String> {
-    let update = pending
-        .0
-        .lock()
-        .await
-        .clone()
-        .ok_or_else(|| "No hay ninguna actualización pendiente.".to_string())?;
+    let update = pending.0.lock().await.clone().ok_or_else(|| {
+        tr_str!(
+            "No hay ninguna actualización pendiente.",
+            "There is no pending update."
+        )
+        .to_string()
+    })?;
     tracing::info!(version = %update.version, "descargando actualización");
     let progress = on_event.clone();
     let mut downloaded = 0u64;
@@ -87,6 +96,9 @@ pub async fn update_install(
         .await
         .map_err(|e| {
             tracing::warn!("instalando actualización: {e}");
-            format!("No se pudo instalar la actualización: {e}")
+            tr!(
+                "No se pudo instalar la actualización: {e}",
+                "Could not install the update: {e}"
+            )
         })
 }

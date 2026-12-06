@@ -30,28 +30,34 @@ pub(super) async fn convert_subs(
     );
 
     if probe.has_bitmap_subs && !probe.has_text_subs {
-        emit_job_progress(app, id, 2.0, 0, 0, Some("Leyendo subtítulos de imagen…"));
+        let stage = tr_str!("Leyendo subtítulos de imagen…", "Reading image subtitles…");
+        emit_job_progress(app, id, 2.0, 0, 0, Some(stage));
         let sup_bytes = if is_container || probe.kind == "video" {
             extract_bitmap_sup(app, id, input, probe, cancelled.clone(), child).await?
         } else {
-            std::fs::read(input).map_err(|e| format!("No se pudo leer el SUP: {e}"))?
+            std::fs::read(input)
+                .map_err(|e| tr!("No se pudo leer el SUP: {e}", "Couldn't read the SUP: {e}"))?
         };
         if cancelled.load(Ordering::SeqCst) {
             return Err("Cancelado".into());
         }
-        emit_job_progress(app, id, 3.0, 0, 0, Some(ocr::STAGE_DECODE));
+        let stage = tr_str!("Decodificando PGS…", "Decoding PGS…");
+        emit_job_progress(app, id, 3.0, 0, 0, Some(stage));
         let duration_ms = probe.duration_ms;
         let text_lang = ocr::packs::bitmap_sub_language(app, input).await;
         let language = ocr::resolve_language(text_lang.as_deref(), &ocr::installed_languages());
         let Some(engine_tag) = language.engine_tag().map(ToOwned::to_owned) else {
             return Err(match &language {
-                ocr::OcrLanguage::Missing { wanted }
-                    if ocr::packs::is_installable(wanted) =>
-                {
-                    "Falta el paquete OCR de este idioma; conviértelo de nuevo e instálalo cuando la app lo pida."
-                        .into()
+                ocr::OcrLanguage::Missing { wanted } if ocr::packs::is_installable(wanted) => {
+                    tr!(
+                        "Falta el paquete OCR de este idioma; conviértelo de nuevo e instálalo cuando la app lo pida.",
+                        "The OCR pack for this language is missing; convert it again and install it when the app asks."
+                    )
                 }
-                _ => "Windows no tiene OCR para el idioma de estos subtítulos.".into(),
+                _ => tr!(
+                    "Windows no tiene OCR para el idioma de estos subtítulos.",
+                    "Windows has no OCR for the language of these subtitles."
+                ),
             });
         };
         let emitter = JobEmitter::new(app, id, duration_ms);
@@ -69,17 +75,27 @@ pub(super) async fn convert_subs(
             )
         })
         .await
-        .map_err(|e| format!("El OCR se interrumpió: {e}"))??;
+        .map_err(|e| tr!("El OCR se interrumpió: {e}", "OCR was interrupted: {e}"))??;
         let body = subtitles::write_format(&cues, format)?;
         let tmp = tmp_path(output);
-        std::fs::write(&tmp, body).map_err(|e| format!("No se pudo escribir el temporal: {e}"))?;
+        std::fs::write(&tmp, body).map_err(|e| {
+            tr!(
+                "No se pudo escribir el temporal: {e}",
+                "Couldn't write the temporary file: {e}"
+            )
+        })?;
         return finalize(tmp, output);
     }
 
     let source_text = if is_container || (probe.kind == "video" && probe.has_text_subs) {
         extract_subs_to_bytes(app, id, input, probe, cancelled.clone(), child).await?
     } else {
-        std::fs::read(input).map_err(|e| format!("No se pudo leer el subtítulo: {e}"))?
+        std::fs::read(input).map_err(|e| {
+            tr!(
+                "No se pudo leer el subtítulo: {e}",
+                "Couldn't read the subtitle: {e}"
+            )
+        })?
     };
 
     if cancelled.load(Ordering::SeqCst) {
@@ -96,11 +112,19 @@ pub(super) async fn convert_subs(
 
     let cues = subtitles::parse_bytes(&source_text, &sniff_ext)?;
     if cues.is_empty() {
-        return Err("No se encontraron cues de subtítulo en el archivo.".into());
+        return Err(tr!(
+            "No se encontraron cues de subtítulo en el archivo.",
+            "No subtitle cues found in the file."
+        ));
     }
     let body = subtitles::write_format(&cues, format)?;
     let tmp = tmp_path(output);
-    std::fs::write(&tmp, body).map_err(|e| format!("No se pudo escribir el temporal: {e}"))?;
+    std::fs::write(&tmp, body).map_err(|e| {
+        tr!(
+            "No se pudo escribir el temporal: {e}",
+            "Couldn't write the temporary file: {e}"
+        )
+    })?;
     finalize(tmp, output)
 }
 
@@ -124,7 +148,12 @@ async fn extract_bitmap_sup(
         tmp.to_string_lossy().into_owned(),
     ];
     run_ffmpeg_progress(app, args, probe.duration_ms, id, cancelled, child).await?;
-    let bytes = std::fs::read(&tmp).map_err(|e| format!("No se pudo extraer el PGS: {e}"))?;
+    let bytes = std::fs::read(&tmp).map_err(|e| {
+        tr!(
+            "No se pudo extraer el PGS: {e}",
+            "Couldn't extract the PGS: {e}"
+        )
+    })?;
     let _ = std::fs::remove_file(&tmp);
     Ok(bytes)
 }
@@ -160,8 +189,12 @@ async fn extract_subs_to_bytes(
     .await
     {
         Ok(()) => {
-            let bytes = std::fs::read(&tmp)
-                .map_err(|e| format!("No se pudo leer el subtítulo extraído: {e}"))?;
+            let bytes = std::fs::read(&tmp).map_err(|e| {
+                tr!(
+                    "No se pudo leer el subtítulo extraído: {e}",
+                    "Couldn't read the extracted subtitle: {e}"
+                )
+            })?;
             let _ = std::fs::remove_file(&tmp);
             Ok(bytes)
         }

@@ -22,7 +22,12 @@ pub(super) async fn verify_track(
     if kind == FileKind::Other {
         return Ok(());
     }
-    let what = format!("{}verificando {}", ctx.prefix, track_label(track));
+    let what = tr!(
+        "{}verificando {}",
+        "{}verifying {}",
+        ctx.prefix,
+        track_label(track)
+    );
     ctx.ctl.set_stage(what.clone());
     let opts = CheckOptions {
         depth: Depth::Standard,
@@ -44,8 +49,9 @@ pub(super) async fn verify_track(
     }
     if report.verdict >= Verdict::Damaged {
         tracing::warn!(file = %report.path, "pista extraída dañada: {}", report.summary);
-        notes.integrity.push(format!(
+        notes.integrity.push(tr!(
             "{}: la pista extraída no pasó la verificación ({}).",
+            "{}: the extracted track failed verification ({}).",
             track_label(track),
             report.summary
         ));

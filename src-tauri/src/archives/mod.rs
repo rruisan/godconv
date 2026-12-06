@@ -16,6 +16,7 @@ mod unpack;
 mod zipfile;
 
 pub use detect::{is_archive_path, is_archive_set_path};
+pub use errors::is_incomplete;
 pub use unpack::unpack_completed;
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;

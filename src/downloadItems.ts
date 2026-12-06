@@ -1,19 +1,16 @@
 import { extractModeLabel, mediaHostLabel } from "./downloadOptions";
+import { en } from "./i18n/en";
+import { es } from "./i18n/es";
+import { msg } from "./i18n";
 import type { DownloadItem } from "./types";
 
-export const STATUS_LABEL: Record<string, string> = {
-  checking: "Comprobando",
-  queued: "En cola",
-  downloading: "Descargando",
-  transcribing: "Transcribiendo",
-  seeding: "Compartiendo",
-  paused: "Pausado",
-  done: "Completado",
-  error: "Error",
-  missing: "Archivos no encontrados",
-  extracting: "Extrayendo",
-  extractQueued: "Extracción en cola",
-};
+/** Nombre del estado en el idioma activo (el propio estado si no tiene). */
+export function statusLabel(status: string): string {
+  return msg().downloadStatus.labels[status] ?? status;
+}
+
+// La etapa la escribe el backend en el idioma que tuviera al ponerla.
+const QUEUED_STAGES = new Set([es.downloadStatus.queuedStage, en.downloadStatus.queuedStage]);
 
 /** Un torrent con extracción pedida no está completo hasta que esa extracción termina. */
 export function extractionPending(item: DownloadItem) {
@@ -25,21 +22,17 @@ export function extractionPending(item: DownloadItem) {
 /** Estado que se muestra: la extracción pendiente cuenta como parte de la descarga. */
 export function displayStatus(item: DownloadItem): string {
   if (!extractionPending(item)) return item.status;
-  const running = item.extractStatus === "extracting" && item.extractStage && item.extractStage !== "En cola";
+  const running = item.extractStatus === "extracting" && item.extractStage && !QUEUED_STAGES.has(item.extractStage);
   return running || item.extractStatus === "needs_ocr" ? "extracting" : "extractQueued";
 }
 
 export type StatusFilter = "all" | "active" | "downloading" | "seeding" | "done" | "paused" | "error";
 
-export const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
-  { id: "all", label: "Todas" },
-  { id: "active", label: "Activas" },
-  { id: "downloading", label: "Descargando" },
-  { id: "seeding", label: "Compartiendo" },
-  { id: "done", label: "Completadas" },
-  { id: "paused", label: "Pausadas" },
-  { id: "error", label: "Con error" },
-];
+export const STATUS_FILTER_IDS: StatusFilter[] = ["all", "active", "downloading", "seeding", "done", "paused", "error"];
+
+export function statusFilters(): { id: StatusFilter; label: string }[] {
+  return STATUS_FILTER_IDS.map((id) => ({ id, label: msg().downloadStatus.filters[id] }));
+}
 
 export function matchesStatus(item: DownloadItem, filter: StatusFilter) {
   switch (filter) {
@@ -118,7 +111,7 @@ export function shownPercent(item: DownloadItem) {
 
 export function itemKindLabel(item: DownloadItem) {
   if (item.kind === "media") return mediaHostLabel(item.source);
-  return "Torrent";
+  return msg().downloadStatus.torrent;
 }
 
 export function canResume(item: DownloadItem) {
@@ -159,8 +152,9 @@ export function torrentExtractPlan(item: DownloadItem) {
   const bits: string[] = [];
   const audio = extractModeLabel(item.extractAudio);
   const subs = extractModeLabel(item.extractSubtitles);
-  if (audio) bits.push(audio === "original" ? "Audio orig." : `Audio ${audio}`);
-  if (subs) bits.push(subs === "original" ? "Subs orig." : `Subs ${subs}`);
+  const text = msg().downloadStatus;
+  if (audio) bits.push(audio === "original" ? text.audioOriginal : text.audio(audio));
+  if (subs) bits.push(subs === "original" ? text.subsOriginal : text.subs(subs));
   return bits.length ? bits.join(" · ") : null;
 }
 

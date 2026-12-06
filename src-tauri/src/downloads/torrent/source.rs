@@ -144,13 +144,24 @@ fn torrent_info_name(bytes: &[u8]) -> Option<String> {
 pub(super) fn parse_add_source(source: &str) -> Result<AddTorrent<'static>, String> {
     let s = source.trim();
     if s.is_empty() {
-        return Err("Pega un magnet, un enlace .torrent o elige un archivo.".into());
+        return Err(tr!(
+            "Pega un magnet, un enlace .torrent o elige un archivo.",
+            "Paste a magnet, a .torrent link or choose a file."
+        ));
     }
     let path = Path::new(s);
     if path.is_file() {
-        let bytes = std::fs::read(path).map_err(|e| format!("No se pudo leer el .torrent: {e}"))?;
+        let bytes = std::fs::read(path).map_err(|e| {
+            tr!(
+                "No se pudo leer el .torrent: {e}",
+                "Couldn't read the .torrent: {e}"
+            )
+        })?;
         if bytes.is_empty() {
-            return Err("El archivo .torrent está vacío.".into());
+            return Err(tr!(
+                "El archivo .torrent está vacío.",
+                "The .torrent file is empty."
+            ));
         }
         return Ok(AddTorrent::TorrentFileBytes(bytes.into()));
     }
@@ -163,10 +174,10 @@ pub(super) fn parse_add_source(source: &str) -> Result<AddTorrent<'static>, Stri
     if looks_like_infohash(s) {
         return Ok(AddTorrent::from_url(format!("magnet:?xt=urn:btih:{s}")));
     }
-    Err(
-        "No reconozco esa fuente. Usa un enlace de vídeo, magnet, infohash, .torrent o un HTTP al .torrent."
-            .into(),
-    )
+    Err(tr!(
+        "No reconozco esa fuente. Usa un enlace de vídeo, magnet, infohash, .torrent o un HTTP al .torrent.",
+        "Unrecognized source. Use a video link, magnet, infohash, .torrent or an HTTP link to the .torrent."
+    ))
 }
 
 #[cfg(test)]

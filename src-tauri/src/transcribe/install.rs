@@ -40,10 +40,16 @@ pub async fn ensure_installed(
         let zip = layout.root.join(zip_name);
         let base = finished;
         download_file(&release_url(zip_name), &zip, cancelled, |done, _| {
-            on_progress("Descargando motor de voz", (base + done) as f32 / total);
+            on_progress(
+                tr_str!("Descargando motor de voz", "Downloading the speech engine"),
+                (base + done) as f32 / total,
+            );
         })
         .await?;
-        on_progress("Instalando motor de voz", (base + zip_size) as f32 / total);
+        on_progress(
+            tr_str!("Instalando motor de voz", "Installing the speech engine"),
+            (base + zip_size) as f32 / total,
+        );
         let (zip_for_task, dir) = (zip.clone(), layout.engine_dir());
         tokio::task::spawn_blocking(move || extract_engine(&zip_for_task, &dir))
             .await
@@ -55,7 +61,10 @@ pub async fn ensure_installed(
     if !layout.model().is_file() {
         let base = finished;
         download_file(MODEL_URL, &layout.model(), cancelled, |done, _| {
-            on_progress("Descargando modelo de voz", (base + done) as f32 / total);
+            on_progress(
+                tr_str!("Descargando modelo de voz", "Downloading the speech model"),
+                (base + done) as f32 / total,
+            );
         })
         .await?;
     }
@@ -64,7 +73,13 @@ pub async fn ensure_installed(
     if !layout.vad().is_file() {
         let base = finished;
         download_file(VAD_URL, &layout.vad(), cancelled, |done, _| {
-            on_progress("Descargando detector de voz", (base + done) as f32 / total);
+            on_progress(
+                tr_str!(
+                    "Descargando detector de voz",
+                    "Downloading the voice detector"
+                ),
+                (base + done) as f32 / total,
+            );
         })
         .await?;
     }
@@ -100,17 +115,23 @@ pub async fn ensure_speakers_installed(
     .sum::<u64>()
     .max(1) as f32;
     let mut finished = 0u64;
-    const STAGE: &str = "Descargando separador de hablantes";
+    let stage = tr_str!(
+        "Descargando separador de hablantes",
+        "Downloading the speaker separator"
+    );
 
     if missing_engine {
         let tar = layout.speakers_dir().join(DIARIZER_TAR.0);
         let base = finished;
         download_file(&diarizer_url(), &tar, cancelled, |done, _| {
-            on_progress(STAGE, (base + done) as f32 / total);
+            on_progress(stage, (base + done) as f32 / total);
         })
         .await?;
         on_progress(
-            "Instalando separador de hablantes",
+            tr_str!(
+                "Instalando separador de hablantes",
+                "Installing the speaker separator"
+            ),
             (base + DIARIZER_TAR.1) as f32 / total,
         );
         let dir = layout.diarizer_dir();
@@ -126,7 +147,7 @@ pub async fn ensure_speakers_installed(
         let tar = layout.speakers_dir().join(SEGMENTATION_TAR.0);
         let base = finished;
         download_file(&segmentation_url(), &tar, cancelled, |done, _| {
-            on_progress(STAGE, (base + done) as f32 / total);
+            on_progress(stage, (base + done) as f32 / total);
         })
         .await?;
         unpack(
@@ -144,7 +165,7 @@ pub async fn ensure_speakers_installed(
             &layout.embedding(),
             cancelled,
             |done, _| {
-                on_progress(STAGE, (base + done) as f32 / total);
+                on_progress(stage, (base + done) as f32 / total);
             },
         )
         .await?;
@@ -168,11 +189,10 @@ fn extract_from_tar_bz2(tar_path: &Path, picks: &[(String, PathBuf)]) -> Result<
     let file = std::fs::File::open(tar_path).map_err(|e| e.to_string())?;
     let mut archive = tar::Archive::new(bzip2::read::BzDecoder::new(file));
     let mut found: Vec<Option<Vec<u8>>> = vec![None; picks.len()];
-    let entries = archive
-        .entries()
-        .map_err(|e| format!("Paquete dañado: {e}"))?;
+    let damaged = |e: std::io::Error| tr!("Paquete dañado: {e}", "Damaged package: {e}");
+    let entries = archive.entries().map_err(damaged)?;
     for entry in entries {
-        let mut entry = entry.map_err(|e| format!("Paquete dañado: {e}"))?;
+        let mut entry = entry.map_err(damaged)?;
         if !entry.header().entry_type().is_file() {
             continue;
         }
@@ -194,7 +214,12 @@ fn extract_from_tar_bz2(tar_path: &Path, picks: &[(String, PathBuf)]) -> Result<
         found[index] = Some(bytes);
     }
     for ((name, dest), bytes) in picks.iter().zip(found) {
-        let bytes = bytes.ok_or_else(|| format!("El paquete no contiene {name}."))?;
+        let bytes = bytes.ok_or_else(|| {
+            tr!(
+                "El paquete no contiene {name}.",
+                "The package doesn't contain {name}."
+            )
+        })?;
         write_atomically(dest, &bytes).map_err(|e| format!("{name}: {e}"))?;
     }
     Ok(())
@@ -217,7 +242,8 @@ fn write_atomically(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
 fn extract_engine(zip_path: &Path, dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Zip dañado: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| tr!("Zip dañado: {e}", "Damaged zip: {e}"))?;
     let mut exe_entry = None;
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(|e| e.to_string())?;
@@ -241,7 +267,10 @@ fn extract_engine(zip_path: &Path, dir: &Path) -> Result<(), String> {
         drop(entry);
         extract_entry(&mut archive, index, dir)?;
     }
-    let index = exe_entry.ok_or("El paquete del motor de voz no contiene whisper-cli.exe.")?;
+    let index = exe_entry.ok_or(tr_str!(
+        "El paquete del motor de voz no contiene whisper-cli.exe.",
+        "The speech engine package doesn't contain whisper-cli.exe."
+    ))?;
     extract_entry(&mut archive, index, dir)
 }
 

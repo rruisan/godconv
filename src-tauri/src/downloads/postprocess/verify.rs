@@ -305,7 +305,7 @@ pub(crate) async fn kick_verifications(app: &AppHandle, items: &[DownloadItem]) 
                 continue;
             }
             let control = VerifyControl::default();
-            control.set_stage("En cola", None);
+            control.set_stage(tr_str!("En cola", "Queued"), None);
             hub.integrity_controls.insert(key.clone(), control.clone());
             if let Some(rec) = hub.integrity.get_mut(&key) {
                 rec.status = "checking".into();
@@ -348,7 +348,7 @@ struct Finished {
 }
 
 async fn run_verify_job(app: AppHandle, item: DownloadItem, key: String, control: VerifyControl) {
-    control.set_stage("En cola", None);
+    control.set_stage(tr_str!("En cola", "Queued"), None);
     let _permit = VERIFY_SLOT.acquire().await.ok();
     let Some(state) = app.try_state::<AppState>() else {
         return;
@@ -464,7 +464,7 @@ fn cancelled_result() -> Finished {
         status: "error",
         verdict: None,
         summary: None,
-        error: Some("Comprobación cancelada.".into()),
+        error: Some(tr!("Comprobación cancelada.", "Check cancelled.")),
         pieces: None,
         repaired: false,
     }
@@ -489,7 +489,13 @@ async fn check_torrent_pieces(
     let Some(_turn) = turn else {
         return Err("Cancelado".into());
     };
-    control.set_stage("Comprobando las piezas del torrent", Some(0));
+    control.set_stage(
+        tr_str!(
+            "Comprobando las piezas del torrent",
+            "Checking torrent pieces"
+        ),
+        Some(0),
+    );
     let ctl = control.clone();
     let result = tokio::task::spawn_blocking(move || {
         let progress = |done: u64, total: u64| {
@@ -498,12 +504,23 @@ async fn check_torrent_pieces(
             } else {
                 ((done as f64 / total as f64) * 100.0) as u32
             };
-            ctl.set_stage("Comprobando las piezas del torrent", Some(pct.min(99)));
+            ctl.set_stage(
+                tr_str!(
+                    "Comprobando las piezas del torrent",
+                    "Checking torrent pieces"
+                ),
+                Some(pct.min(99)),
+            );
         };
         integrity::check_pieces(&plan.layout, &plan.pieces, ctl.cancelled(), &progress)
     })
     .await
-    .map_err(|e| format!("La comprobación de piezas se interrumpió: {e}"))??;
+    .map_err(|e| {
+        tr!(
+            "La comprobación de piezas se interrumpió: {e}",
+            "The piece check was interrupted: {e}"
+        )
+    })??;
     tracing::info!(
         name = %item.name,
         checked = result.checked,
@@ -532,12 +549,21 @@ async fn repair(
             status: "error",
             verdict: Some(Verdict::Damaged),
             summary: Some(bad_pieces_text(&summary)),
-            error: Some("El motor de torrents no está listo para repararlo.".into()),
+            error: Some(tr!(
+                "El motor de torrents no está listo para repararlo.",
+                "The torrent engine is not ready to repair it."
+            )),
             pieces: Some(summary),
             repaired: false,
         };
     };
-    control.set_stage("Volviendo a descargar las piezas dañadas", None);
+    control.set_stage(
+        tr_str!(
+            "Volviendo a descargar las piezas dañadas",
+            "Downloading the damaged pieces again"
+        ),
+        None,
+    );
     {
         let mut hub = state.downloads.lock().await;
         if let Some(rec) = hub.integrity.get_mut(key) {
@@ -555,8 +581,9 @@ async fn repair(
         Ok(_) => Finished {
             status: "pending",
             verdict: None,
-            summary: Some(format!(
+            summary: Some(tr!(
                 "{} — se están volviendo a descargar; se comprobará otra vez al terminar",
+                "{} — downloading them again; it will be checked again when done",
                 bad_pieces_text(&summary)
             )),
             error: None,
@@ -581,9 +608,11 @@ fn bad_pieces_text(summary: &PieceSummary) -> String {
         .take(3)
         .map(|(name, _)| name.rsplit('/').next().unwrap_or(name))
         .collect();
-    let mut text = format!(
+    let mut text = tr!(
         "{} de {} piezas no coinciden con el torrent",
-        summary.bad, summary.checked
+        "{} of {} pieces don't match the torrent",
+        summary.bad,
+        summary.checked
     );
     if !files.is_empty() {
         text.push_str(&format!(" ({})", files.join(", ")));
@@ -650,50 +679,72 @@ fn summarize_download(
     let n = reports.len();
     let mut parts = Vec::new();
     if let Some(p) = pieces.as_ref().filter(|p| p.bad > 0) {
-        parts.push(format!(
+        parts.push(tr!(
             "{} tras {repairs} reparaciones",
+            "{} after {repairs} repairs",
             bad_pieces_text(p)
         ));
     }
     if n == 0 {
-        parts.push("No había vídeos, audios ni subtítulos que revisar".into());
+        parts.push(tr!(
+            "No había vídeos, audios ni subtítulos que revisar",
+            "There were no videos, audio files or subtitles to check"
+        ));
     } else if bad.is_empty() {
         let mut text = if warned == 0 {
-            format!(
-                "{n} {} sin problemas",
-                if n == 1 { "archivo" } else { "archivos" }
-            )
+            if n == 1 {
+                tr!("{n} archivo sin problemas", "{n} file with no problems")
+            } else {
+                tr!("{n} archivos sin problemas", "{n} files with no problems")
+            }
         } else {
-            format!("{n} archivos revisados, {warned} con avisos menores")
+            tr!(
+                "{n} archivos revisados, {warned} con avisos menores",
+                "{n} files checked, {warned} with minor warnings"
+            )
         };
         if pieces_ok {
-            text.push_str(" · idéntico al torrent publicado");
+            text.push_str(tr_str!(
+                " · idéntico al torrent publicado",
+                " · identical to the published torrent"
+            ));
         }
         if repairs > 0 && !pieces_bad {
-            text.push_str(&format!(
-                " · reparado ({repairs} {})",
-                if repairs == 1 { "vez" } else { "veces" }
-            ));
+            text.push_str(&if repairs == 1 {
+                tr!(
+                    " · reparado ({repairs} vez)",
+                    " · repaired ({repairs} time)"
+                )
+            } else {
+                tr!(
+                    " · reparado ({repairs} veces)",
+                    " · repaired ({repairs} times)"
+                )
+            });
         }
         parts.push(text);
     } else {
         let names: Vec<&str> = bad.iter().take(3).map(|r| r.name.as_str()).collect();
         let more = bad.len().saturating_sub(names.len());
-        let mut text = format!(
+        let more = if more > 0 {
+            tr!(" y {more} más", " and {more} more")
+        } else {
+            String::new()
+        };
+        let mut text = tr!(
             "{} de {n} archivos dañados: {}{}",
+            "{} of {n} files damaged: {}{}",
             bad.len(),
             names.join(", "),
-            if more > 0 {
-                format!(" y {more} más")
-            } else {
-                String::new()
-            }
+            more
         );
         if pieces_ok {
-            text.push_str(
+            text.push_str(tr_str!(
                 ". Las piezas coinciden con el torrent: el daño viene del archivo publicado, \
                  no de la descarga",
-            );
+                ". The pieces match the torrent: the damage comes from the published file, \
+                 not from the download"
+            ));
         }
         parts.push(text);
     }
@@ -866,6 +917,31 @@ mod tests {
         let result = summarize_download(&[report("E03.mkv", Verdict::Ok)], Some(pieces), 2);
         assert_eq!(result.verdict, Some(Verdict::Damaged));
         assert!(result.summary.unwrap().contains("2 de 10 piezas"));
+    }
+
+    #[test]
+    fn summarizes_in_english() {
+        crate::i18n::tests::english();
+        let pieces = PieceSummary {
+            checked: 100,
+            ..Default::default()
+        };
+        let result = summarize_download(
+            &[
+                report("E01.mkv", Verdict::Ok),
+                report("E02.mkv", Verdict::Damaged),
+            ],
+            Some(pieces),
+            0,
+        );
+        let text = result.summary.unwrap();
+        assert!(text.starts_with("1 of 2 files damaged: E02.mkv"), "{text}");
+        assert!(text.contains("published file"), "{text}");
+        let ok = summarize_download(&[report("E01.mkv", Verdict::Ok)], None, 1);
+        assert_eq!(
+            ok.summary.unwrap(),
+            "1 file with no problems · repaired (1 time)"
+        );
     }
 
     #[test]

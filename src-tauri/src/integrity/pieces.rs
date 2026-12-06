@@ -201,7 +201,10 @@ pub fn check_pieces(
             match handles.read_piece(layout, start, end) {
                 PieceRead::Data(data) => {
                     if work_tx.send((piece, data)).is_err() {
-                        return Err("Los hilos de comprobación se cerraron".into());
+                        return Err(tr!(
+                            "Los hilos de comprobación se cerraron",
+                            "The checking threads shut down"
+                        ));
                     }
                 }
                 PieceRead::Missing => result.unverifiable += 1,

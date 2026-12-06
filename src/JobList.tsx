@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { IconConvert } from "./icons";
-import { VERDICT_LABEL, verdictTone } from "./integrity";
+import { msg, useI18n } from "./i18n";
+import { verdictLabel, verdictTone } from "./integrity";
 import { EmptyState, buttonClass } from "./ui";
 import type { UiJob } from "./types";
 
@@ -25,8 +26,8 @@ function formatClock(seconds: number) {
 
 function formatEta(seconds: number) {
   const s = Math.max(0, Math.round(seconds));
-  if (s <= 0) return "casi listo";
-  return `${formatClock(s)} restantes`;
+  if (s <= 0) return msg().format.almostDone;
+  return msg().jobs.remaining(formatClock(s));
 }
 
 function liveEta(job: UiJob, now: number) {
@@ -53,16 +54,18 @@ function liveEncoded(job: UiJob, now: number) {
 }
 
 function statusLabel(job: UiJob) {
-  if (job.status === "error") return "Error";
-  if (job.status === "cancelled") return "Cancelado";
-  if (job.status === "done") return job.integrity?.verdict === "ok" ? "Verificado" : "Listo";
-  if (job.status === "queued") return "En cola";
+  const status = msg().jobs.status;
+  if (job.status === "error") return status.error;
+  if (job.status === "cancelled") return status.cancelled;
+  if (job.status === "done") return job.integrity?.verdict === "ok" ? status.verified : status.done;
+  if (job.status === "queued") return status.queued;
   return null;
 }
 
 
 export function JobList({ jobs, onCancel, onReveal }: Props) {
   const [now, setNow] = useState(() => Date.now());
+  const { t } = useI18n();
 
   useEffect(() => {
     const running = jobs.some((job) => job.status === "queued" || job.status === "running");
@@ -74,8 +77,8 @@ export function JobList({ jobs, onCancel, onReveal }: Props) {
   if (jobs.length === 0) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <EmptyState icon={<IconConvert className="h-6 w-6" />} title="Sin conversiones">
-          Aquí verás el progreso de cada archivo al convertir.
+        <EmptyState icon={<IconConvert className="h-6 w-6" />} title={t.jobs.emptyTitle}>
+          {t.jobs.emptyBody}
         </EmptyState>
       </div>
     );
@@ -94,13 +97,13 @@ export function JobList({ jobs, onCancel, onReveal }: Props) {
         const failed = job.status === "error" || job.status === "cancelled";
         const detail =
           job.status === "queued"
-            ? "Esperando turno"
+            ? t.jobs.waiting
             : job.status === "running"
               ? [
                   job.stage,
-                  eta != null ? formatEta(eta) : percent >= 2 ? null : "calculando tiempo…",
-                  `${formatClock(elapsed)} transcurridos`,
-                  encoded > 0.2 ? `${formatClock(encoded)} de ${job.mode === "audio" ? "audio" : "subtítulos"}` : null,
+                  eta != null ? formatEta(eta) : percent >= 2 ? null : t.jobs.estimating,
+                  t.jobs.elapsed(formatClock(elapsed)),
+                  encoded > 0.2 ? t.jobs.encoded(formatClock(encoded), job.mode === "audio") : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")
@@ -122,11 +125,11 @@ export function JobList({ jobs, onCancel, onReveal }: Props) {
               </span>
               {live ? (
                 <button type="button" onClick={() => onCancel(job.id)} className={buttonClass("ghost")}>
-                  Cancelar
+                  {t.common.cancel}
                 </button>
               ) : job.status === "done" ? (
                 <button type="button" onClick={() => onReveal(job)} className={buttonClass("ghost")}>
-                  Mostrar
+                  {t.common.show}
                 </button>
               ) : null}
             </div>
@@ -152,7 +155,7 @@ export function JobList({ jobs, onCancel, onReveal }: Props) {
                 className={`mr-2 mt-1 line-clamp-2 text-[11px] ${verdictTone(job.integrity.verdict)}`}
                 title={job.integrity.issues.map((issue) => issue.detail).join("\n")}
               >
-                {VERDICT_LABEL[job.integrity.verdict]}: {job.integrity.summary}
+                {verdictLabel(job.integrity.verdict)}: {job.integrity.summary}
               </p>
             ) : null}
             {job.error && job.status === "error" ? (

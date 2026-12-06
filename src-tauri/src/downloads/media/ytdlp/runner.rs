@@ -113,14 +113,22 @@ async fn run_ytdlp(
         // después de bajar el archivo.
         let archive = archive_path(app, id, &url);
         if let Some(parent) = archive.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("No se pudo crear la carpeta de registro: {e}"))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                tr!(
+                    "No se pudo crear la carpeta de registro: {e}",
+                    "Couldn't create the archive folder: {e}"
+                )
+            })?;
         }
         // Un registro vacío es válido. Sin el archivo, yt-dlp abre la ruta al terminar
         // y responde Errno 2 aunque el audio ya se haya bajado.
         if !archive.exists() {
-            std::fs::File::create(&archive)
-                .map_err(|e| format!("No se pudo crear el registro de la descarga: {e}"))?;
+            std::fs::File::create(&archive).map_err(|e| {
+                tr!(
+                    "No se pudo crear el registro de la descarga: {e}",
+                    "Couldn't create the download archive: {e}"
+                )
+            })?;
         }
     }
 
@@ -187,13 +195,12 @@ async fn run_ytdlp(
     } else {
         {
             let mut snap = handle.state.lock().await;
-            snap.stage = Some("Consultando SponsorBlock".into());
+            snap.stage = Some(sponsorblock_stage());
         }
         let up = sponsorblock_answers().await;
         if !up {
             tracing::warn!("SponsorBlock no responde; la descarga sigue sin quitar patrocinios");
-            sponsor_note =
-                Some("No se quitaron los patrocinios: SponsorBlock no respondió.".to_string());
+            sponsor_note = Some(sponsorblock_note());
         }
         up
     };
@@ -296,9 +303,7 @@ async fn finish_ytdlp(
     match finalize_ytdlp_result(handle, code, stderr).await {
         Ok(()) => Ok(sponsor_note),
         Err(err) if sponsorblock_blocked(&err) && has_output(handle).await => {
-            Ok(Some(sponsor_note.unwrap_or_else(|| {
-                "No se quitaron los patrocinios: SponsorBlock no respondió.".into()
-            })))
+            Ok(Some(sponsor_note.unwrap_or_else(sponsorblock_note)))
         }
         Err(err) => Err(err),
     }
@@ -306,6 +311,17 @@ async fn finish_ytdlp(
 
 async fn has_output(handle: &MediaHandle) -> bool {
     !handle.state.lock().await.files.is_empty()
+}
+
+fn sponsorblock_stage() -> String {
+    tr!("Consultando SponsorBlock", "Checking SponsorBlock")
+}
+
+fn sponsorblock_note() -> String {
+    tr!(
+        "No se quitaron los patrocinios: SponsorBlock no respondió.",
+        "Sponsors weren't removed: SponsorBlock didn't respond."
+    )
 }
 
 fn sponsorblock_blocked(message: &str) -> bool {
@@ -353,7 +369,7 @@ async fn apply_ytdlp_line(handle: &MediaHandle, line: &str, started: Instant) {
     }
     if line.to_ascii_lowercase().contains("sponsorblock") {
         let mut snap = handle.state.lock().await;
-        snap.stage = Some("Consultando SponsorBlock".into());
+        snap.stage = Some(sponsorblock_stage());
     }
 
     if let Some(title) = line.strip_prefix(TITLE_PREFIX) {
@@ -526,7 +542,10 @@ fn remember_file_sync(snap: &mut MediaJobState, path: &str) {
 }
 
 fn missing_ytdlp(err: &str) -> String {
-    format!("No se pudo ejecutar yt-dlp. Ejecuta: npm run fetch-ytdlp\n{err}")
+    tr!(
+        "No se pudo ejecutar yt-dlp. Ejecuta: npm run fetch-ytdlp\n{err}",
+        "Couldn't run yt-dlp. Run: npm run fetch-ytdlp\n{err}"
+    )
 }
 
 fn useful_ytdlp_error(stderr: &str) -> String {
@@ -550,10 +569,16 @@ fn useful_ytdlp_error(stderr: &str) -> String {
     if let Some(line) = error_line {
         let lower = line.to_ascii_lowercase();
         if lower.contains("sign in to confirm") || lower.contains("not a bot") {
-            return "YouTube pidió confirmar que no eres un bot. Prueba de nuevo más tarde.".into();
+            return tr!(
+                "YouTube pidió confirmar que no eres un bot. Prueba de nuevo más tarde.",
+                "YouTube asked to confirm you're not a bot. Try again later."
+            );
         }
         if lower.contains("unsupported url") {
-            return "Esa URL no es de una plataforma de vídeo reconocida.".into();
+            return tr!(
+                "Esa URL no es de una plataforma de vídeo reconocida.",
+                "That URL isn't from a recognized video platform."
+            );
         }
         return line.to_string();
     }
@@ -563,7 +588,10 @@ fn useful_ytdlp_error(stderr: &str) -> String {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .last()
-        .unwrap_or("yt-dlp falló sin un mensaje claro")
+        .unwrap_or(tr_str!(
+            "yt-dlp falló sin un mensaje claro",
+            "yt-dlp failed without a clear message"
+        ))
         .to_string()
 }
 
