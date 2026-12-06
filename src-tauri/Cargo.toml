@@ -1,6 +1,6 @@
 [package]
 name = "godconv"
-version = "0.1.0"
+version = "0.2.0"
 description = "GodConv: descargas y conversión de audio y subtítulos"
 authors = ["Roberto Ruiz"]
 license = "GPL-3.0-only"
