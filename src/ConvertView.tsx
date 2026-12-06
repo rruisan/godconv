@@ -5,7 +5,9 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { IconConvert, IconFile, IconFolder, IconMusic, IconPlus, IconShield, IconSubtitles, IconX } from "./icons";
-import { DEPTH_OPTIONS, verdictDot, VERDICT_LABEL } from "./integrity";
+import { depthOptions, verdictDot, verdictLabel } from "./integrity";
+import { useI18n } from "./i18n";
+import type { Messages } from "./i18n/es";
 import { JobList } from "./JobList";
 import { VerifyPanel, useIntegrityChecks } from "./VerifyPanel";
 import { OcrInstallDialog } from "./OcrInstallDialog";
@@ -37,17 +39,21 @@ import {
 
 const OUTPUT_KEY = "godconv-output-dir";
 
-const QUALITY_OPTIONS: { value: Quality; label: string }[] = [
-  { value: "alta", label: "Alta" },
-  { value: "media", label: "Media" },
-  { value: "original", label: "Máxima (original)" },
-];
+function qualityOptions(t: Messages): { value: Quality; label: string }[] {
+  return [
+    { value: "alta", label: t.convert.quality.high },
+    { value: "media", label: t.convert.quality.medium },
+    { value: "original", label: t.convert.quality.original },
+  ];
+}
 
 interface Props {
   active: boolean;
 }
 
 export function ConvertView({ active }: Props) {
+  const { t } = useI18n();
+  const c = t.convert;
   const [mode, setMode] = useState<Mode | "verify">("audio");
   const [depth, setDepth] = useState<IntegrityDepth>("standard");
   const checks = useIntegrityChecks();
@@ -165,10 +171,10 @@ export function ConvertView({ active }: Props) {
       multiple: true,
       title:
         mode === "audio"
-          ? "Elegir audio o vídeo"
+          ? c.dialogs.pickAudio
           : mode === "verify"
-            ? "Elegir archivos para verificar"
-            : "Elegir subtítulos o vídeo",
+            ? c.dialogs.pickVerify
+            : c.dialogs.pickSubtitles,
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -176,7 +182,7 @@ export function ConvertView({ active }: Props) {
   };
 
   const browseFolder = async () => {
-    const selected = await open({ directory: true, title: "Carpeta de salida", defaultPath: outputDir || undefined });
+    const selected = await open({ directory: true, title: c.dialogs.outputFolder, defaultPath: outputDir || undefined });
     if (typeof selected === "string" && selected) {
       setOutputDir(selected);
       localStorage.setItem(OUTPUT_KEY, selected);
@@ -192,7 +198,7 @@ export function ConvertView({ active }: Props) {
   );
 
   const verifyFolder = async () => {
-    const selected = await open({ directory: true, title: "Carpeta para verificar" });
+    const selected = await open({ directory: true, title: c.dialogs.verifyFolder });
     if (typeof selected === "string" && selected) await checks.start([selected], depth);
   };
 
@@ -205,11 +211,11 @@ export function ConvertView({ active }: Props) {
       return;
     }
     if (relevant.length === 0) {
-      setError("Añade archivos para convertir.");
+      setError(c.errors.addFiles);
       return;
     }
     if (!outputDir) {
-      setError("Elige una carpeta de salida.");
+      setError(c.errors.chooseOutput);
       return;
     }
     setBusy(true);
@@ -291,9 +297,9 @@ export function ConvertView({ active }: Props) {
   };
 
   const kindLabel = (kind: string) => {
-    if (kind === "audio") return "Audio";
-    if (kind === "subtitle") return "Subtítulos";
-    if (kind === "video") return "Vídeo";
+    if (kind === "audio") return c.kinds.audio;
+    if (kind === "subtitle") return c.kinds.subtitle;
+    if (kind === "video") return c.kinds.video;
     return kind;
   };
 
@@ -301,22 +307,24 @@ export function ConvertView({ active }: Props) {
   const finished = jobs.length - running;
   const verifying = mode === "verify";
   const convertDisabled = verifying ? checks.running || relevant.length === 0 : busy || relevant.length === 0 || !outputDir;
+  const depths = depthOptions();
+  const depthTitle = depths.find((o) => o.value === depth)?.title;
   const convertHint =
     relevant.length === 0
       ? verifying
-        ? "Añade archivos para verificar."
-        : "Añade archivos para convertir."
+        ? c.hints.addFilesToVerify
+        : c.errors.addFiles
       : verifying
-        ? `${relevant.length} archivo${relevant.length === 1 ? "" : "s"} · ${DEPTH_OPTIONS.find((o) => o.value === depth)?.title}`
+        ? `${c.hints.files(relevant.length)} · ${depthTitle}`
         : !outputDir
-        ? "Elige una carpeta de salida."
-        : `${relevant.length} archivo${relevant.length === 1 ? "" : "s"} → ${format.toUpperCase()}`;
+        ? c.errors.chooseOutput
+        : `${c.hints.files(relevant.length)} → ${format.toUpperCase()}`;
 
   const main = (
     <>
       <Segmented
         size="md"
-        label="Qué convertir"
+        label={c.modes.label}
         value={mode}
         onChange={setMode}
         options={[
@@ -324,7 +332,7 @@ export function ConvertView({ active }: Props) {
             value: "audio",
             label: (
               <>
-                <IconMusic className="h-4 w-4" /> Audio
+                <IconMusic className="h-4 w-4" /> {c.modes.audio}
               </>
             ),
           },
@@ -332,16 +340,16 @@ export function ConvertView({ active }: Props) {
             value: "subtitles",
             label: (
               <>
-                <IconSubtitles className="h-4 w-4" /> Subtítulos
+                <IconSubtitles className="h-4 w-4" /> {c.modes.subtitles}
               </>
             ),
           },
           {
             value: "verify",
-            title: "Comprobar que vídeos, audios y subtítulos están sanos",
+            title: c.modes.verifyTitle,
             label: (
               <>
-                <IconShield className="h-4 w-4" /> Verificar
+                <IconShield className="h-4 w-4" /> {c.modes.verify}
               </>
             ),
           },
@@ -354,11 +362,7 @@ export function ConvertView({ active }: Props) {
       >
         <IconFile className="h-4 w-4 shrink-0 text-faint" />
         <span className="truncate text-faint">
-          {mode === "audio"
-            ? "Añade audio o vídeo: arrástralo a la ventana o pulsa para elegir"
-            : verifying
-              ? "Añade vídeos, audios, subtítulos o carpetas para verificar"
-              : "Añade subtítulos o vídeos: arrástralos a la ventana o pulsa para elegir"}
+          {mode === "audio" ? c.pick.audio : verifying ? c.pick.verify : c.pick.subtitles}
         </span>
       </button>
       <button
@@ -371,11 +375,11 @@ export function ConvertView({ active }: Props) {
         {verifying ? <IconShield className="h-4 w-4" /> : <IconConvert className="h-4 w-4" />}
         {verifying
           ? checks.running
-            ? "Verificando…"
-            : "Verificar"
+            ? c.actions.verifying
+            : c.actions.verify
           : busy
-            ? "Preparando…"
-            : `Convertir a ${format.toUpperCase()}`}
+            ? c.actions.preparing
+            : c.actions.convertTo(format.toUpperCase())}
       </button>
     </>
   );
@@ -383,27 +387,27 @@ export function ConvertView({ active }: Props) {
   const meta = verifying ? (
     <span className="flex items-center gap-1.5 pl-1.5">
       <Select
-        label="Nivel"
+        label={c.level}
         value={depth}
         onChange={setDepth}
-        title={DEPTH_OPTIONS.find((option) => option.value === depth)?.title}
-        options={DEPTH_OPTIONS.map(({ value, label }) => ({ value, label }))}
+        title={depthTitle}
+        options={depths.map(({ value, label }) => ({ value, label }))}
       />
       <button
         type="button"
         onClick={() => void verifyFolder()}
         disabled={checks.running}
         className={buttonClass("ghost")}
-        title="Verificar todos los vídeos, audios y subtítulos de una carpeta"
+        title={c.folderTitle}
       >
-        <IconFolder className="h-3.5 w-3.5" /> Carpeta…
+        <IconFolder className="h-3.5 w-3.5" /> {c.folder}
       </button>
     </span>
   ) : (
     <>
       <span className="flex items-center gap-1.5 pl-1.5">
         <Select
-          label="Formato"
+          label={c.format}
           value={format}
           onChange={setFormat}
           options={(mode === "audio" ? AUDIO_FORMATS : SUB_FORMATS).map((item) => ({
@@ -412,7 +416,7 @@ export function ConvertView({ active }: Props) {
           }))}
         />
         {mode === "audio" ? (
-          <Select label="Calidad" value={quality} onChange={setQuality} options={QUALITY_OPTIONS} />
+          <Select label={c.quality.label} value={quality} onChange={setQuality} options={qualityOptions(t)} />
         ) : null}
       </span>
       <FolderButton path={outputDir} onClick={() => void browseFolder()} />
@@ -436,11 +440,11 @@ export function ConvertView({ active }: Props) {
 
       <div className="relative flex min-h-0 flex-1">
         <section className="flex min-w-0 flex-1 flex-col">
-          <PaneHeader title="Archivos" count={relevant.length}>
+          <PaneHeader title={c.panes.files} count={relevant.length}>
             {relevant.length > 0 ? (
               <>
                 <button type="button" onClick={() => void browseFiles()} className={buttonClass("ghost")}>
-                  <IconPlus className="h-3.5 w-3.5" /> Añadir
+                  <IconPlus className="h-3.5 w-3.5" /> {c.actions.add}
                 </button>
                 <button
                   type="button"
@@ -450,7 +454,7 @@ export function ConvertView({ active }: Props) {
                   }}
                   className={buttonClass("ghost")}
                 >
-                  Vaciar
+                  {c.actions.empty}
                 </button>
               </>
             ) : null}
@@ -459,18 +463,14 @@ export function ConvertView({ active }: Props) {
             {relevant.length === 0 ? (
               <EmptyState
                 icon={<IconFile className="h-6 w-6" />}
-                title="Arrastra archivos aquí"
+                title={c.emptyTitle}
                 action={
                   <button type="button" onClick={() => void browseFiles()} className={buttonClass("secondary")}>
-                    Elegir archivos…
+                    {c.actions.chooseFiles}
                   </button>
                 }
               >
-                {mode === "audio"
-                  ? "MP3, WAV, FLAC, M4A, MKV… Se convierte el audio de cada archivo."
-                  : verifying
-                    ? "MKV, MP4, AVI, MP3, FLAC, SRT, ASS, SUP… Se comprueba cada archivo de principio a fin."
-                    : "SRT, VTT, ASS, LRC, SUP/PGS… Los subtítulos de imagen (PGS) se pasan a texto con OCR."}
+                {mode === "audio" ? c.emptyBody.audio : verifying ? c.emptyBody.verify : c.emptyBody.subtitles}
               </EmptyState>
             ) : (
               <ul>
@@ -484,7 +484,7 @@ export function ConvertView({ active }: Props) {
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${verdictDot(checks.verdictOf(file.path))}`}
                         title={(() => {
                           const verdict = checks.verdictOf(file.path);
-                          return verdict ? VERDICT_LABEL[verdict] : "Sin verificar";
+                          return verdict ? verdictLabel(verdict) : t.integrity.status.idle;
                         })()}
                       />
                     ) : null}
@@ -501,8 +501,8 @@ export function ConvertView({ active }: Props) {
                     <button
                       type="button"
                       onClick={() => setFiles((prev) => prev.filter((item) => item.path !== file.path))}
-                      title="Quitar de la lista"
-                      aria-label={`Quitar ${file.name}`}
+                      title={c.removeTitle}
+                      aria-label={c.removeAria(file.name)}
                       className={`${buttonClass("ghost")} w-7 px-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100`}
                     >
                       <IconX className="h-3.5 w-3.5" />
@@ -517,10 +517,10 @@ export function ConvertView({ active }: Props) {
         <section className="flex w-[44%] min-w-[300px] flex-col border-l border-line">
           {verifying ? (
             <>
-              <PaneHeader title="Verificación" count={checks.reports.length}>
+              <PaneHeader title={c.panes.verification} count={checks.reports.length}>
                 {checks.reports.length > 0 && !checks.running ? (
                   <button type="button" onClick={checks.clear} className={buttonClass("ghost")}>
-                    Limpiar
+                    {c.actions.clear}
                   </button>
                 ) : null}
               </PaneHeader>
@@ -528,7 +528,7 @@ export function ConvertView({ active }: Props) {
             </>
           ) : (
             <>
-              <PaneHeader title="Conversiones" count={jobs.length}>
+              <PaneHeader title={c.panes.conversions} count={jobs.length}>
                 {finished > 0 ? (
                   <button
                     type="button"
@@ -537,7 +537,7 @@ export function ConvertView({ active }: Props) {
                     }
                     className={buttonClass("ghost")}
                   >
-                    Limpiar terminadas
+                    {c.actions.clearFinished}
                   </button>
                 ) : null}
               </PaneHeader>
@@ -548,23 +548,23 @@ export function ConvertView({ active }: Props) {
 
         {dragging ? (
           <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-canvas/90">
-            <p className="text-[13px] font-medium text-ink">Suelta los archivos para añadirlos</p>
+            <p className="text-[13px] font-medium text-ink">{c.dropHere}</p>
           </div>
         ) : null}
       </div>
 
       <StatusBar>
         <span>
-          {relevant.length} {relevant.length === 1 ? "archivo" : "archivos"}
-          {running > 0 ? ` · ${running} ${running === 1 ? "conversión en curso" : "conversiones en curso"}` : ""}
+          {c.hints.files(relevant.length)}
+          {running > 0 ? ` · ${c.conversionsRunning(running)}` : ""}
         </span>
       </StatusBar>
 
       {ocrOffers ? (
         <OcrInstallDialog
           offers={ocrOffers}
-          context="Vas a convertir subtítulos de imagen."
-          declineLabel="Convertir sin instalar"
+          context={c.ocrContext}
+          declineLabel={c.ocrDecline}
           onDecline={() => {
             setOcrOffers(null);
             void startJobs();

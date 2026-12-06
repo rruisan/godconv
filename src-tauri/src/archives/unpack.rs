@@ -1,6 +1,6 @@
 use crate::archives::compressed::extract_single;
 use crate::archives::detect::{is_archive_path, kind_of, ArchiveKind};
-use crate::archives::errors::io_err;
+use crate::archives::errors::{incomplete, io_err};
 use crate::archives::merge::merge_tree;
 use crate::archives::rar::extract_rar;
 use crate::archives::sevenz::extract_7z;
@@ -40,17 +40,24 @@ pub fn unpack_completed(
         return Ok(Vec::new());
     }
     if !wait_file_complete(archive, expected_size) {
-        return Err("El archivo comprimido aún no está completo.".into());
+        return Err(incomplete());
     }
-    fs::create_dir_all(dest_dir)
-        .map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
+    fs::create_dir_all(dest_dir).map_err(|e| {
+        tr!(
+            "No se pudo crear la carpeta de destino: {e}",
+            "Could not create the destination folder: {e}"
+        )
+    })?;
 
     let temp = dest_dir
         .parent()
         .unwrap_or(dest_dir)
         .join(format!(".godconv-unpack-{}", uuid::Uuid::new_v4()));
     if let Err(err) = fs::create_dir_all(&temp) {
-        return Err(format!("No se pudo crear la carpeta temporal: {err}"));
+        return Err(tr!(
+            "No se pudo crear la carpeta temporal: {err}",
+            "Could not create the temporary folder: {err}"
+        ));
     }
 
     let extracted = match extract_into(archive, &temp) {
@@ -74,7 +81,14 @@ pub fn unpack_completed(
 }
 
 pub(super) fn extract_into(archive: &Path, temp: &Path) -> Result<(), String> {
-    match kind_of(archive).ok_or_else(|| "Formato comprimido no soportado.".to_string())? {
+    let kind = kind_of(archive).ok_or_else(|| {
+        tr_str!(
+            "Formato comprimido no soportado.",
+            "Unsupported archive format."
+        )
+        .to_string()
+    })?;
+    match kind {
         ArchiveKind::Zip => extract_zip(archive, temp),
         ArchiveKind::Tar => extract_tar_reader(File::open(archive).map_err(io_err)?, temp),
         ArchiveKind::TarGz => {
@@ -111,8 +125,7 @@ pub(super) fn extract_into(archive: &Path, temp: &Path) -> Result<(), String> {
             } else {
                 extract_single(archive, temp, "xz", |input, mut output| {
                     let mut input = BufReader::new(input);
-                    lzma_rs::xz_decompress(&mut input, &mut output)
-                        .map_err(|e| format!("No se pudo descomprimir xz: {e}"))
+                    lzma_rs::xz_decompress(&mut input, &mut output).map_err(xz_err)
                 })
             }
         }
@@ -130,12 +143,18 @@ pub(super) fn extract_into(archive: &Path, temp: &Path) -> Result<(), String> {
         }),
         ArchiveKind::Xz => extract_single(archive, temp, "xz", |input, mut output| {
             let mut input = BufReader::new(input);
-            lzma_rs::xz_decompress(&mut input, &mut output)
-                .map_err(|e| format!("No se pudo descomprimir xz: {e}"))
+            lzma_rs::xz_decompress(&mut input, &mut output).map_err(xz_err)
         }),
         ArchiveKind::SevenZ => extract_7z(archive, temp),
         ArchiveKind::Rar => extract_rar(archive, temp),
     }
+}
+
+fn xz_err(err: lzma_rs::error::Error) -> String {
+    tr!(
+        "No se pudo descomprimir xz: {err}",
+        "Could not decompress xz: {err}"
+    )
 }
 
 fn dir_is_empty(path: &Path) -> bool {

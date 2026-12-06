@@ -58,8 +58,12 @@ pub(super) fn whisper_text(raw: &[u8]) -> String {
 
 /// Frases con voz, en orden. Las vacías se descartan.
 pub(super) fn parse_segments(raw: &[u8]) -> Result<Vec<Segment>, String> {
-    let output: Output = serde_json::from_str(&sanitize_json(raw))
-        .map_err(|e| format!("La transcripción detallada no se pudo leer: {e}"))?;
+    let output: Output = serde_json::from_str(&sanitize_json(raw)).map_err(|e| {
+        tr!(
+            "La transcripción detallada no se pudo leer: {e}",
+            "Could not read the detailed transcription: {e}"
+        )
+    })?;
     let mut segments: Vec<Segment> = output
         .transcription
         .iter()

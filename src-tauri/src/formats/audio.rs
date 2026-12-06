@@ -18,7 +18,7 @@ pub fn output_ext(format: &str) -> Result<&'static str, String> {
         "mp2" => "mp2",
         "au" => "au",
         "wv" => "wv",
-        other => return Err(format!("Formato de audio no soportado: {other}")),
+        other => return Err(unsupported(other)),
     })
 }
 
@@ -150,7 +150,7 @@ pub fn encode_args_mapped(format: &str, quality: &str, map: &str) -> Result<Vec<
         "wv" => {
             args.extend(["-c:a".into(), "wavpack".into()]);
         }
-        other => return Err(format!("Formato de audio no soportado: {other}")),
+        other => return Err(unsupported(other)),
     }
 
     Ok(args)
@@ -175,8 +175,15 @@ pub fn muxer(format: &str) -> Result<&'static str, String> {
         "mp2" => "mp2",
         "au" => "au",
         "wv" => "wv",
-        other => return Err(format!("Formato de audio no soportado: {other}")),
+        other => return Err(unsupported(other)),
     })
+}
+
+fn unsupported(other: &str) -> String {
+    tr!(
+        "Formato de audio no soportado: {other}",
+        "Unsupported audio format: {other}"
+    )
 }
 
 fn bitrate(quality: &str, high: &str, medium: &str, original: &str) -> String {

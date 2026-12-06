@@ -290,7 +290,10 @@ impl TimelineAnalyzer {
                     Issue::new(
                         IssueKind::EmptyStream,
                         Verdict::Damaged,
-                        format!("La pista de {label} no trae datos"),
+                        tr!(
+                            "La pista de {label} no trae datos",
+                            "The {label} track has no data"
+                        ),
                     )
                     .on(&label),
                 );
@@ -301,7 +304,10 @@ impl TimelineAnalyzer {
                     Issue::new(
                         IssueKind::NoKeyframes,
                         Verdict::Damaged,
-                        "El vídeo no tiene ningún fotograma clave",
+                        tr_str!(
+                            "El vídeo no tiene ningún fotograma clave",
+                            "The video has no keyframes"
+                        ),
                     )
                     .on(&label),
                 );
@@ -317,9 +323,11 @@ impl TimelineAnalyzer {
                     Issue::new(
                         IssueKind::TimestampRegression,
                         severity,
-                        format!(
+                        tr!(
                             "El {} vuelve {:.1} s atrás: trozo repetido o solapado",
-                            label, inc.magnitude
+                            "The {} jumps back {:.1} s: repeated or overlapping chunk",
+                            label,
+                            inc.magnitude
                         ),
                     )
                     .on(&label)
@@ -337,7 +345,12 @@ impl TimelineAnalyzer {
                     Issue::new(
                         IssueKind::TimestampGap,
                         severity,
-                        format!("Al {} le faltan {:.1} s", label, inc.magnitude),
+                        tr!(
+                            "Al {} le faltan {:.1} s",
+                            "The {} is missing {:.1} s",
+                            label,
+                            inc.magnitude
+                        ),
                     )
                     .on(&label)
                     .at(inc.start, Some(inc.end)),
@@ -348,7 +361,10 @@ impl TimelineAnalyzer {
                     Issue::new(
                         IssueKind::CorruptPacket,
                         Verdict::Damaged,
-                        format!("Paquetes corruptos en el {label}"),
+                        tr!(
+                            "Paquetes corruptos en el {label}",
+                            "Corrupt packets in the {label}"
+                        ),
                     )
                     .on(&label)
                     .at(inc.start, Some(inc.end))
@@ -363,7 +379,11 @@ impl TimelineAnalyzer {
                         Issue::new(
                             IssueKind::Truncated,
                             Verdict::Damaged,
-                            format!("El {label} se corta {:.0} s antes del final", missing),
+                            tr!(
+                                "El {label} se corta {:.0} s antes del final",
+                                "The {label} cuts off {:.0} s before the end",
+                                missing
+                            ),
                         )
                         .on(&label)
                         .at(high, Some(reference_end)),

@@ -13,8 +13,29 @@ use crate::ocr::text_fix::fix_ocr_text;
 use image::RgbaImage;
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
-pub const STAGE_DECODE: &str = "Decodificando PGS…";
-pub const STAGE_OCR: &str = "Reconociendo texto (OCR)…";
+fn stage_decode() -> &'static str {
+    tr_str!("Decodificando PGS…", "Decoding PGS…")
+}
+
+fn stage_ocr() -> &'static str {
+    tr_str!("Reconociendo texto (OCR)…", "Recognizing text (OCR)…")
+}
+
+fn corrupt_state() -> String {
+    tr_str!(
+        "El estado del OCR se corrompió.",
+        "The OCR state got corrupted."
+    )
+    .to_string()
+}
+
+fn no_text() -> String {
+    tr_str!(
+        "El OCR no reconoció texto en los subtítulos de imagen.",
+        "OCR didn't recognize any text in the image subtitles."
+    )
+    .to_string()
+}
 /// Porcentaje en el que empieza el OCR; el resto de la barra es suyo.
 pub const BASE_PERCENT: f32 = 4.0;
 
@@ -50,7 +71,7 @@ pub fn ocr_sup_to_cues(
     // Falla aquí, con un mensaje claro, antes de arrancar hilos y decodificar.
     ocr_engine(engine_tag)?;
 
-    report(BASE_PERCENT, 0, STAGE_DECODE, true);
+    report(BASE_PERCENT, 0, stage_decode(), true);
 
     let hint = engine_tag.to_string();
     let threads = std::thread::available_parallelism()
@@ -90,9 +111,13 @@ pub fn ocr_sup_to_cues(
                 }
                 loop {
                     let task = {
-                        let guard = rx
-                            .lock()
-                            .map_err(|_| "La cola de OCR se corrompió.".to_string())?;
+                        let guard = rx.lock().map_err(|_| {
+                            tr_str!(
+                                "La cola de OCR se corrompió.",
+                                "The OCR queue got corrupted."
+                            )
+                            .to_string()
+                        })?;
                         guard.recv()
                     };
                     let Ok(task) = task else { return Ok(()) };
@@ -105,7 +130,7 @@ pub fn ocr_sup_to_cues(
                     drop(image);
                     texts
                         .lock()
-                        .map_err(|_| "El estado del OCR se corrompió.".to_string())?
+                        .map_err(|_| corrupt_state())?
                         .insert(task.hash, text);
 
                     let n = recognized.fetch_add(1, Ordering::Relaxed) + 1;
@@ -118,7 +143,7 @@ pub fn ocr_sup_to_cues(
                     report(
                         percent,
                         live_encoded_ms.load(Ordering::Relaxed),
-                        STAGE_OCR,
+                        stage_ocr(),
                         false,
                     );
                 }
@@ -134,7 +159,11 @@ pub fn ocr_sup_to_cues(
                 if encoded_ms > 0 {
                     live_encoded_ms.store(encoded_ms, Ordering::Relaxed);
                 }
-                let stage = if frac < 0.01 { STAGE_DECODE } else { STAGE_OCR };
+                let stage = if frac < 0.01 {
+                    stage_decode()
+                } else {
+                    stage_ocr()
+                };
                 report(
                     percent,
                     live_encoded_ms.load(Ordering::Relaxed),
@@ -166,8 +195,13 @@ pub fn ocr_sup_to_cues(
                 let hash = hash_image(&crop);
                 pending = Some((start_ms, hash));
                 if seen.insert(hash) {
-                    tx.send(OcrTask { hash, image: crop })
-                        .map_err(|_| "Los hilos de OCR se detuvieron.".to_string())?;
+                    tx.send(OcrTask { hash, image: crop }).map_err(|_| {
+                        tr_str!(
+                            "Los hilos de OCR se detuvieron.",
+                            "The OCR threads stopped."
+                        )
+                        .to_string()
+                    })?;
                 }
                 Ok(())
             },
@@ -186,9 +220,9 @@ pub fn ocr_sup_to_cues(
 
         let mut worker_err = None;
         for handle in handles {
-            let result = handle
-                .join()
-                .unwrap_or_else(|_| Err("Un hilo de OCR se cayó.".into()));
+            let result = handle.join().unwrap_or_else(|_| {
+                Err(tr_str!("Un hilo de OCR se cayó.", "An OCR thread crashed.").into())
+            });
             if let Err(err) = result {
                 worker_err.get_or_insert(err);
             }
@@ -201,15 +235,17 @@ pub fn ocr_sup_to_cues(
     })?;
 
     if frame_count == 0 {
-        return Err("El archivo SUP no contiene display sets de PGS.".into());
+        return Err(tr_str!(
+            "El archivo SUP no contiene display sets de PGS.",
+            "The SUP file has no PGS display sets."
+        )
+        .into());
     }
     if seen.is_empty() {
-        return Err("El OCR no reconoció texto en los subtítulos de imagen.".into());
+        return Err(no_text());
     }
 
-    let texts = texts
-        .into_inner()
-        .map_err(|_| "El estado del OCR se corrompió.".to_string())?;
+    let texts = texts.into_inner().map_err(|_| corrupt_state())?;
     let mut cues = Vec::new();
     for spec in specs {
         let Some(text) = texts.get(&spec.hash) else {
@@ -227,9 +263,9 @@ pub fn ocr_sup_to_cues(
     }
 
     if cues.is_empty() {
-        return Err("El OCR no reconoció texto en los subtítulos de imagen.".into());
+        return Err(no_text());
     }
-    report(99.5, duration_ms.unwrap_or(0), STAGE_OCR, true);
+    report(99.5, duration_ms.unwrap_or(0), stage_ocr(), true);
     Ok(cues)
 }
 

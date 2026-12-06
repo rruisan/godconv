@@ -59,8 +59,12 @@ pub(super) fn tmp_path(output: &Path) -> std::path::PathBuf {
 
 pub(super) fn finalize(tmp: std::path::PathBuf, output: &Path) -> Result<(), String> {
     if let Some(parent) = output.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            tr!(
+                "No se pudo crear la carpeta de salida: {e}",
+                "Couldn't create the output folder: {e}"
+            )
+        })?;
     }
     if output.exists() {
         let _ = std::fs::remove_file(output);
@@ -70,7 +74,12 @@ pub(super) fn finalize(tmp: std::path::PathBuf, output: &Path) -> Result<(), Str
             .map(|_| {
                 let _ = std::fs::remove_file(&tmp);
             })
-            .map_err(|e| format!("No se pudo guardar el archivo de salida: {e}"))
+            .map_err(|e| {
+                tr!(
+                    "No se pudo guardar el archivo de salida: {e}",
+                    "Couldn't save the output file: {e}"
+                )
+            })
     })?;
     Ok(())
 }

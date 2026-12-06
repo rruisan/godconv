@@ -6,13 +6,20 @@ use std::path::Path;
 
 pub(super) fn extract_zip(archive: &Path, temp: &Path) -> Result<(), String> {
     let file = File::open(archive).map_err(io_err)?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("Zip inválido: {e}"))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| tr!("Zip inválido: {e}", "Invalid zip: {e}"))?;
     for index in 0..zip.len() {
-        let mut entry = zip
-            .by_index(index)
-            .map_err(|e| format!("No se pudo leer una entrada del zip: {e}"))?;
+        let mut entry = zip.by_index(index).map_err(|e| {
+            tr!(
+                "No se pudo leer una entrada del zip: {e}",
+                "Could not read a zip entry: {e}"
+            )
+        })?;
         let Some(enclosed) = entry.enclosed_name() else {
-            return Err("El zip contiene una ruta insegura (zip-slip).".into());
+            return Err(tr!(
+                "El zip contiene una ruta insegura (zip-slip).",
+                "The zip contains an unsafe path (zip-slip)."
+            ));
         };
         let name = enclosed.to_string_lossy().into_owned();
         if name.trim().is_empty() {

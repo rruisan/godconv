@@ -19,7 +19,7 @@ use crate::downloads::postprocess::records::apply_extract;
 use crate::downloads::postprocess::unpack::kick_archive_jobs;
 use crate::downloads::postprocess::verify::stop_verify;
 use crate::downloads::torrent::add::{
-    adopt_selected_files, stage_torrent_add, start_if_needed, torrent_add_inner,
+    adopt_selected_files, stage_torrent_add, start_if_needed, torrent_add_inner, StageError,
 };
 use crate::downloads::torrent::layout::remove_app_leftovers;
 use crate::downloads::torrent::mapping::map_item;
@@ -36,6 +36,24 @@ use crate::downloads::torrent::source::{
 use crate::shared::paths;
 use crate::tracks;
 
+fn preview_gone() -> String {
+    tr!(
+        "Esa vista previa ya no está.",
+        "That preview is no longer available."
+    )
+}
+
+fn torrent_not_found() -> String {
+    tr!("No encuentro ese torrent.", "Can't find that torrent.")
+}
+
+fn video_url_here() -> String {
+    tr!(
+        "Esa URL es de vídeo. Usa la pestaña YouTube y webs.",
+        "That's a video URL. Use the YouTube & websites tab."
+    )
+}
+
 #[tauri::command]
 pub async fn torrent_prepare(
     app: AppHandle,
@@ -44,10 +62,13 @@ pub async fn torrent_prepare(
 ) -> Result<TorrentPrepareStatus, String> {
     let source = req.source.trim().to_string();
     if source.is_empty() {
-        return Err("Pega un magnet, un enlace .torrent o elige un archivo.".into());
+        return Err(tr!(
+            "Pega un magnet, un enlace .torrent o elige un archivo.",
+            "Paste a magnet, a .torrent link or choose a file."
+        ));
     }
     if media::is_media_url(&source) && !looks_like_torrent_source(&source) {
-        return Err("Esa URL es de vídeo. Usa la pestaña Web y vídeo.".into());
+        return Err(video_url_here());
     }
     parse_add_source(&source)?;
     let base = resolve_output_folder(&state, req.output_dir.as_deref()).await;
@@ -102,10 +123,7 @@ pub async fn torrent_prepare_status(
     token: String,
 ) -> Result<TorrentPrepareStatus, String> {
     let hub = state.downloads.lock().await;
-    let job = hub
-        .prepares
-        .get(&token)
-        .ok_or_else(|| "Esa vista previa ya no está.".to_string())?;
+    let job = hub.prepares.get(&token).ok_or_else(preview_gone)?;
     Ok(prepare_status(&token, job))
 }
 
@@ -147,26 +165,31 @@ pub async fn torrent_commit(
     req: TorrentCommitRequest,
 ) -> Result<DownloadItem, String> {
     if req.only_files.is_empty() {
-        return Err("Marca al menos un archivo.".into());
+        return Err(tr!(
+            "Marca al menos un archivo.",
+            "Select at least one file."
+        ));
     }
     let output_dir = req.output_dir.trim().to_string();
     if output_dir.is_empty() {
-        return Err("Elige una carpeta de destino.".into());
+        return Err(tr!(
+            "Elige una carpeta de destino.",
+            "Choose a destination folder."
+        ));
     }
     let (source, info_hash) = {
         let hub = state.downloads.lock().await;
-        let job = hub
-            .prepares
-            .get(&req.token)
-            .ok_or_else(|| "Esa vista previa ya no está.".to_string())?;
+        let job = hub.prepares.get(&req.token).ok_or_else(preview_gone)?;
         if job.error.is_some() {
-            return Err(job
-                .error
-                .clone()
-                .unwrap_or_else(|| "No se pudo leer el torrent.".into()));
+            return Err(job.error.clone().unwrap_or_else(|| {
+                tr!("No se pudo leer el torrent.", "Couldn't read the torrent.")
+            }));
         }
         if job.item.is_none() {
-            return Err("Sigo obteniendo los metadatos. Espera un momento.".into());
+            return Err(tr!(
+                "Sigo obteniendo los metadatos. Espera un momento.",
+                "Still fetching the metadata. Wait a moment."
+            ));
         }
         let info_hash = job.item.as_ref().map(|item| item.info_hash.clone());
         (job.source.clone(), info_hash)
@@ -192,7 +215,7 @@ pub async fn torrent_commit(
             }
             item
         }
-        Err(err) if err.contains("ya está en la cola") => {
+        Err(StageError::AlreadyQueued) => {
             adopt_selected_files(
                 &state,
                 &source,
@@ -203,7 +226,7 @@ pub async fn torrent_commit(
             )
             .await?
         }
-        Err(err) => return Err(err),
+        Err(err) => return Err(err.into()),
     };
 
     let mut hub = state.downloads.lock().await;
@@ -231,7 +254,7 @@ pub async fn torrent_add(
 ) -> Result<DownloadItem, String> {
     tracing::info!(source = %req.source, "añadiendo torrent");
     if media::is_media_url(&req.source) && !looks_like_torrent_source(&req.source) {
-        return Err("Esa URL es de vídeo. Usa la pestaña Web y vídeo.".into());
+        return Err(video_url_here());
     }
     let output_folder = resolve_output_folder(&state, req.output_dir.as_deref()).await;
     torrent_add_inner(
@@ -345,13 +368,15 @@ pub async fn torrent_locate_files(
     dir: String,
 ) -> Result<LocateResult, String> {
     let api = require_api(&state).await?;
-    let hash = info_hash_of(&api, id).ok_or_else(|| "No encuentro ese torrent.".to_string())?;
+    let hash = info_hash_of(&api, id).ok_or_else(torrent_not_found)?;
     let (output_dir, wanted) = {
         let hub = state.downloads.lock().await;
-        let rec = hub
-            .completed
-            .get(&hash)
-            .ok_or_else(|| "A este torrent no le falta nada.".to_string())?;
+        let rec = hub.completed.get(&hash).ok_or_else(|| {
+            tr!(
+                "A este torrent no le falta nada.",
+                "This torrent isn't missing anything."
+            )
+        })?;
         let wanted: Vec<(String, u64)> = rec
             .files
             .iter()
@@ -424,7 +449,10 @@ pub async fn torrent_extract_tracks(
     extract_audio_quality: Option<String>,
 ) -> Result<DownloadItem, String> {
     if !tracks::wants_mode(&extract_audio) && !tracks::wants_mode(&extract_subtitles) {
-        return Err("Elige un formato de audio o de subtítulos.".into());
+        return Err(tr!(
+            "Elige un formato de audio o de subtítulos.",
+            "Choose an audio or subtitle format."
+        ));
     }
     let api = require_api(&state).await?;
     let mut item = api
@@ -433,7 +461,7 @@ pub async fn torrent_extract_tracks(
         .into_iter()
         .find(|t| t.id.map(|i| i as u32) == Some(id))
         .map(map_item)
-        .ok_or_else(|| "No encuentro ese torrent.".to_string())?;
+        .ok_or_else(torrent_not_found)?;
     {
         let mut hub = state.downloads.lock().await;
         // Lo pide el usuario: los comprimidos que fallaron antes se vuelven a intentar.
@@ -446,17 +474,19 @@ pub async fn torrent_extract_tracks(
             &extract_subtitles,
             extract_audio_quality.as_deref().unwrap_or("alta"),
         ) {
-            return Err(
-                "Ya se están sacando las pistas de esta descarga; espera a que termine.".into(),
-            );
+            return Err(tr!(
+                "Ya se están sacando las pistas de esta descarga; espera a que termine.",
+                "Tracks are already being extracted from this download; wait for it to finish."
+            ));
         }
         apply_extract(&mut item, &hub.extracts);
     }
     fill_torrent_files(&api, &mut item);
     if !download_fully_complete(&item) {
-        return Err(
-            "Espera a que la descarga termine al 100% antes de extraer o descomprimir.".into(),
-        );
+        return Err(tr!(
+            "Espera a que la descarga termine al 100% antes de extraer o descomprimir.",
+            "Wait for the download to reach 100% before extracting or unpacking."
+        ));
     }
     kick_archive_jobs(&app, std::slice::from_ref(&item)).await;
     kick_pending_extracts(&app, std::slice::from_ref(&item)).await;

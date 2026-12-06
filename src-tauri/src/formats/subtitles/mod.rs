@@ -29,7 +29,7 @@ pub fn output_ext(format: &str) -> Result<&'static str, String> {
         "sbv" => "sbv",
         "ttml" | "dfxp" => "ttml",
         "txt" => "txt",
-        other => return Err(format!("Formato de subtítulos no soportado: {other}")),
+        other => return Err(unsupported(other)),
     })
 }
 
@@ -104,9 +104,16 @@ pub fn write_format(cues: &[Cue], format: &str) -> Result<Vec<u8>, String> {
         "sbv" => write_sbv(cues),
         "ttml" | "dfxp" => write_ttml(cues),
         "txt" => write_txt(cues),
-        other => return Err(format!("Formato de subtítulos no soportado: {other}")),
+        other => return Err(unsupported(other)),
     };
     Ok(body.into_bytes())
+}
+
+fn unsupported(other: &str) -> String {
+    tr!(
+        "Formato de subtítulos no soportado: {other}",
+        "Unsupported subtitle format: {other}"
+    )
 }
 
 #[cfg(test)]

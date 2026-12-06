@@ -9,6 +9,8 @@ src/
 ├── main.rs              Punto de entrada del binario (solo llama a `run`).
 ├── lib.rs               Declara los módulos raíz.
 ├── app/                 Raíz de composición: plugins, `AppState`, arranque y registro de comandos.
+├── i18n/                Idioma de la interfaz (es/en): se decide al arrancar (instalador, elección en la app o
+│                        idioma de Windows) y los mensajes al usuario se escriben con `tr!`/`tr_str!`.
 │
 ├── shared/              Utilidades puras, sin Tauri ni procesos (rutas seguras, nombres…).
 ├── infra/               Binarios externos (sidecars, ffmpeg/ffprobe/yt-dlp/7-Zip), disco físico de una ruta y turnos de disco/CPU (`throttle`).
@@ -39,6 +41,10 @@ app
          └─ formats, infra                (formatos y binarios externos)
              └─ shared                    (utilidades puras)
 ```
+
+`i18n` es transversal, como los logs: cualquier módulo puede usar `tr!`/`tr_str!` para los
+textos que ve el usuario. Los logs siguen en español y la lógica nunca depende del texto de
+un mensaje traducido.
 
 Excepciones conocidas:
 

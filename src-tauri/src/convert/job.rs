@@ -12,13 +12,19 @@ use tauri_plugin_shell::process::CommandChild;
 
 pub fn validate_request(req: &StartJobsRequest) -> Result<(), String> {
     if req.files.is_empty() {
-        return Err("No hay archivos para convertir.".into());
+        return Err(tr!(
+            "No hay archivos para convertir.",
+            "There are no files to convert."
+        ));
     }
     if req.output_dir.trim().is_empty() {
-        return Err("Elige una carpeta de salida.".into());
+        return Err(tr!(
+            "Elige una carpeta de salida.",
+            "Choose an output folder."
+        ));
     }
     if req.mode != "audio" && req.mode != "subtitles" {
-        return Err("Modo no válido.".into());
+        return Err(tr!("Modo no válido.", "Invalid mode."));
     }
     Ok(())
 }
@@ -44,7 +50,14 @@ pub async fn run_job(
         };
     }
 
-    emit_job_progress(&app, &id, 1.0, 0, 0, Some("Preparando…"));
+    emit_job_progress(
+        &app,
+        &id,
+        1.0,
+        0,
+        0,
+        Some(tr_str!("Preparando…", "Preparing…")),
+    );
 
     let probe = probe_path(&app, &input).await;
     let cancel_flag = cancelled.clone();
@@ -62,7 +75,8 @@ pub async fn run_job(
 
     match result {
         Ok(()) => {
-            emit_job_progress(&app, &id, 99.0, 0, 0, Some("Verificando el resultado…"));
+            let stage = tr_str!("Verificando el resultado…", "Verifying the result…");
+            emit_job_progress(&app, &id, 99.0, 0, 0, Some(stage));
             let integrity = verify_output(&app, &output, &probe, &cancel_flag).await;
             JobDone {
                 id,

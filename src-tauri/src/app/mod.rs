@@ -4,7 +4,7 @@ mod state;
 
 pub use state::AppState;
 
-use crate::{convert, downloads, integrity, ocr, probe, updates};
+use crate::{convert, downloads, i18n, integrity, ocr, probe, updates};
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -23,6 +23,7 @@ pub fn run() {
                 version = env!("CARGO_PKG_VERSION"),
                 "GodConv arrancado"
             );
+            i18n::init(app.handle());
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
                 integrity::init_cache(&dir);
@@ -73,6 +74,8 @@ pub fn run() {
             crate::infra::log::client_log,
             updates::commands::update_check,
             updates::commands::update_install,
+            i18n::commands::i18n_language,
+            i18n::commands::i18n_set_language,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

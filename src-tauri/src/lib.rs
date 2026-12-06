@@ -1,6 +1,9 @@
 //! Backend de GodConv. La organización por dominios y capas está descrita en
 //! `src-tauri/ARCHITECTURE.md`.
 
+#[macro_use]
+mod i18n;
+
 mod app;
 mod archives;
 mod convert;

@@ -22,7 +22,10 @@ pub(super) async fn convert_audio(
     child: Arc<Mutex<Option<CommandChild>>>,
 ) -> Result<(), String> {
     if !probe.has_audio && probe.kind != "audio" && probe.kind != "video" {
-        return Err("El archivo no contiene una pista de audio.".into());
+        return Err(tr!(
+            "El archivo no contiene una pista de audio.",
+            "The file has no audio track."
+        ));
     }
     let tmp = tmp_path(output);
     let _ = std::fs::remove_file(&tmp);

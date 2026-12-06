@@ -22,10 +22,12 @@ pub(crate) async fn prefetch_container_header(
             if probe::container_header_ready(path) {
                 return Ok(());
             }
-            let n = stream
-                .read(&mut buf)
-                .await
-                .map_err(|err| format!("No se pudo leer el inicio del archivo: {err}"))?;
+            let n = stream.read(&mut buf).await.map_err(|err| {
+                tr!(
+                    "No se pudo leer el inicio del archivo: {err}",
+                    "Couldn't read the start of the file: {err}"
+                )
+            })?;
             if n == 0 {
                 break;
             }
@@ -34,13 +36,16 @@ pub(crate) async fn prefetch_container_header(
                 return Ok(());
             }
         }
-        Err("El inicio del archivo no trae una cabecera legible.".into())
+        Err(tr!(
+            "El inicio del archivo no trae una cabecera legible.",
+            "The start of the file has no readable header."
+        ))
     };
     match tokio::time::timeout(Duration::from_secs(45), read_header).await {
         Ok(result) => result,
-        Err(_) => Err(
-            "Sigo esperando el inicio del archivo para ver las pistas de dentro. Si está en pausa, reanúdalo."
-                .into(),
-        ),
+        Err(_) => Err(tr!(
+            "Sigo esperando el inicio del archivo para ver las pistas de dentro. Si está en pausa, reanúdalo.",
+            "Still waiting for the start of the file to see the tracks inside. If it's paused, resume it."
+        )),
     }
 }

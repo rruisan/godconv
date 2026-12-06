@@ -36,6 +36,50 @@ pub(super) const PACKS: &[(&str, &str, &str)] = &[
     ("zh-Hans", "zh-CN", "Chino"),
 ];
 
+/// Nombre en inglés de cada paquete de `PACKS`, por capacidad.
+const ENGLISH_LABELS: &[(&str, &str)] = &[
+    ("ar-SA", "Arabic"),
+    ("bg-BG", "Bulgarian"),
+    ("bs-LATN-BA", "Bosnian"),
+    ("cs-CZ", "Czech"),
+    ("da-DK", "Danish"),
+    ("de-DE", "German"),
+    ("el-GR", "Greek"),
+    ("en-US", "English"),
+    ("es-ES", "Spanish"),
+    ("fi-FI", "Finnish"),
+    ("fr-FR", "French"),
+    ("hr-HR", "Croatian"),
+    ("hu-HU", "Hungarian"),
+    ("it-IT", "Italian"),
+    ("ja-JP", "Japanese"),
+    ("ko-KR", "Korean"),
+    ("nb-NO", "Norwegian"),
+    ("nl-NL", "Dutch"),
+    ("pl-PL", "Polish"),
+    ("pt-PT", "Portuguese"),
+    ("ro-RO", "Romanian"),
+    ("ru-RU", "Russian"),
+    ("sk-SK", "Slovak"),
+    ("sl-SI", "Slovenian"),
+    ("sr-LATN-RS", "Serbian"),
+    ("sv-SE", "Swedish"),
+    ("tr-TR", "Turkish"),
+    ("zh-CN", "Chinese"),
+];
+
+/// Nombre del paquete en el idioma de la interfaz.
+fn localized_label(capability: &str, spanish: &'static str) -> &'static str {
+    if !crate::i18n::is_english() {
+        return spanish;
+    }
+    ENGLISH_LABELS
+        .iter()
+        .find(|(cap, _)| cap.eq_ignore_ascii_case(capability))
+        .map(|(_, label)| *label)
+        .unwrap_or(spanish)
+}
+
 /// Idioma que se ofrece cuando el subtítulo no dice el suyo y no hay ningún OCR.
 const FALLBACK_LANG: &str = "es";
 
@@ -76,7 +120,7 @@ pub fn offers_for(langs: &[Option<String>], installed: &[String]) -> Vec<OcrPack
             out.insert(OcrPackOffer {
                 capability: (*capability).into(),
                 language: (*language).into(),
-                label: (*label).into(),
+                label: localized_label(capability, label).into(),
             });
         }
     }
@@ -87,7 +131,7 @@ pub(super) fn label_of(cap: &str) -> String {
     PACKS
         .iter()
         .find(|(_, c, _)| c.eq_ignore_ascii_case(cap))
-        .map(|(_, _, label)| (*label).to_string())
+        .map(|(_, c, label)| localized_label(c, label).to_string())
         .unwrap_or_else(|| cap.to_string())
 }
 
@@ -112,5 +156,15 @@ mod tests {
             .collect();
         assert_eq!(caps, ["de-DE", "en-US"]);
         assert_eq!(offers_for(&[None], &[])[0].capability, "es-ES");
+    }
+
+    #[test]
+    fn labels_follow_the_interface_language() {
+        assert_eq!(super::label_of("de-DE"), "Alemán");
+        crate::i18n::tests::english();
+        assert_eq!(super::label_of("de-DE"), "German");
+        assert!(super::PACKS
+            .iter()
+            .all(|(_, cap, _)| super::ENGLISH_LABELS.iter().any(|(c, _)| c == cap)));
     }
 }

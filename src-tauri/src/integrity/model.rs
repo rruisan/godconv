@@ -19,10 +19,10 @@ pub enum Verdict {
 impl Verdict {
     pub fn label(self) -> &'static str {
         match self {
-            Verdict::Ok => "Sin problemas",
-            Verdict::Warning => "Con avisos",
-            Verdict::Damaged => "Dañado",
-            Verdict::Unreadable => "Ilegible",
+            Verdict::Ok => tr_str!("Sin problemas", "No problems"),
+            Verdict::Warning => tr_str!("Con avisos", "With warnings"),
+            Verdict::Damaged => tr_str!("Dañado", "Damaged"),
+            Verdict::Unreadable => tr_str!("Ilegible", "Unreadable"),
         }
     }
 }
@@ -199,7 +199,7 @@ pub fn clock(secs: f64) -> String {
 /// Resumen legible de un informe: lo peor primero y dónde.
 pub(crate) fn summarize(verdict: Verdict, issues: &[Issue]) -> String {
     if verdict == Verdict::Ok {
-        return "Sin problemas".into();
+        return Verdict::Ok.label().into();
     }
     let mut sorted: Vec<&Issue> = issues.iter().filter(|i| i.severity == verdict).collect();
     sorted.sort_by(|a, b| {
@@ -218,15 +218,23 @@ pub(crate) fn summarize(verdict: Verdict, issues: &[Issue]) -> String {
         .map(clock)
         .collect();
     if !places.is_empty() && first.at_secs.is_some() {
-        text.push_str(&format!(" (en {}", places.join(", ")));
+        text.push_str(&tr!(" (en {}", " (at {}", places.join(", ")));
         let more = sorted.iter().filter(|i| i.at_secs.is_some()).count();
         if more > places.len() {
-            text.push_str(&format!(" y {} sitios más", more - places.len()));
+            text.push_str(&tr!(
+                " y {} sitios más",
+                " and {} more places",
+                more - places.len()
+            ));
         }
         text.push(')');
     }
     if sorted.len() > 1 && first.at_secs.is_none() {
-        text.push_str(&format!(" · y {} problemas más", sorted.len() - 1));
+        text.push_str(&tr!(
+            " · y {} problemas más",
+            " · and {} more problems",
+            sorted.len() - 1
+        ));
     }
     text
 }
@@ -269,5 +277,16 @@ mod tests {
         ];
         let text = summarize(Verdict::Damaged, &issues);
         assert_eq!(text, "Vídeo con errores (en 1:00, 12:34)");
+    }
+
+    #[test]
+    fn summary_in_english() {
+        crate::i18n::tests::english();
+        assert_eq!(summarize(Verdict::Ok, &[]), "No problems");
+        let issues = vec![
+            Issue::new(IssueKind::DecodeErrors, Verdict::Damaged, "x").at(60.0, None),
+            Issue::new(IssueKind::DecodeErrors, Verdict::Damaged, "x").at(754.0, None),
+        ];
+        assert_eq!(summarize(Verdict::Damaged, &issues), "x (at 1:00, 12:34)");
     }
 }

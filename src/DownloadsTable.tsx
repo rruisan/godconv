@@ -12,7 +12,7 @@ import {
 } from "react";
 import { mediaOptionsSummary, torrentExtractSummary } from "./downloadOptions";
 import {
-  STATUS_LABEL,
+  statusLabel,
   displayStatus,
   itemKindLabel,
   remainingBytes,
@@ -23,6 +23,8 @@ import {
   torrentExtractPlan,
 } from "./downloadItems";
 import { formatBytes, formatEta, formatSpeed } from "./format";
+import { useI18n } from "./i18n";
+import type { Messages } from "./i18n/es";
 import { IconGlobe, IconMagnet } from "./icons";
 import { integrityBusy, integrityStatusText, isBadVerdict, verdictTone } from "./integrity";
 import { usePersistentState, type MenuEntry } from "./ui";
@@ -50,13 +52,24 @@ export type ColumnId =
 
 type SortValue = number | string | null;
 
+type Fields = Messages["downloads"]["fields"];
+
 interface ColumnDef {
   id: ColumnId;
-  label: string;
-  menuLabel?: string;
+  /** Clave del texto de la cabecera; `menuLabel`, la del nombre largo para el menú y la ayuda. */
+  label: keyof Fields;
+  menuLabel?: keyof Fields;
   width: number;
   sort: (item: DownloadItem) => SortValue;
-  render: (item: DownloadItem) => ReactNode;
+  render: (item: DownloadItem, t: Messages) => ReactNode;
+}
+
+function columnLabel(col: ColumnDef, t: Messages) {
+  return t.downloads.fields[col.label];
+}
+
+function columnMenuLabel(col: ColumnDef, t: Messages) {
+  return t.downloads.fields[col.menuLabel ?? col.label];
 }
 
 const dim = <span className="text-faint">—</span>;
@@ -68,10 +81,10 @@ function speedCell(value: number) {
 const COLUMNS: ColumnDef[] = [
   {
     id: "name",
-    label: "Nombre",
+    label: "name",
     width: 180,
     sort: (item) => item.name.toLowerCase(),
-    render: (item) => (
+    render: (item, t) => (
       <span className="flex min-w-0 items-center gap-2">
         {item.kind === "torrent" ? (
           <IconMagnet className="h-3.5 w-3.5 shrink-0 text-faint" />
@@ -86,7 +99,7 @@ const COLUMNS: ColumnDef[] = [
             className="shrink-0 rounded bg-danger/15 px-1 text-[10px] font-medium text-danger"
             title={item.integrity.summary ?? undefined}
           >
-            Dañado
+            {t.integrity.verdict.damaged}
           </span>
         ) : null}
       </span>
@@ -94,16 +107,16 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "source",
-    label: "Origen",
+    label: "source",
     width: 90,
     sort: (item) => itemKindLabel(item),
     render: (item) => <span className="text-mute">{itemKindLabel(item)}</span>,
   },
   {
     id: "status",
-    label: "Estado",
+    label: "status",
     width: 180,
-    sort: (item) => STATUS_LABEL[displayStatus(item)] ?? item.status,
+    sort: (item) => statusLabel(displayStatus(item)),
     render: (item) => {
       const shown = displayStatus(item);
       return (
@@ -120,7 +133,7 @@ const COLUMNS: ColumnDef[] = [
             {item.extractStage &&
             (item.status === "checking" || item.status === "downloading" || shown === "transcribing")
               ? item.extractStage
-              : (STATUS_LABEL[shown] ?? item.status)}
+              : statusLabel(shown)}
           </span>
         </span>
       );
@@ -128,7 +141,7 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "progress",
-    label: "Progreso",
+    label: "progress",
     width: 128,
     sort: (item) => shownPercent(item),
     render: (item) => {
@@ -158,37 +171,37 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "size",
-    label: "Tamaño",
+    label: "size",
     width: 76,
     sort: (item) => item.totalBytes,
     render: (item) => (item.totalBytes > 0 ? formatBytes(item.totalBytes) : dim),
   },
   {
     id: "done",
-    label: "Descargado",
+    label: "downloaded",
     width: 84,
     sort: (item) => item.downloadedBytes,
     render: (item) => formatBytes(item.downloadedBytes),
   },
   {
     id: "remaining",
-    label: "Restante",
+    label: "remaining",
     width: 76,
     sort: (item) => remainingBytes(item),
     render: (item) => (item.totalBytes > 0 ? formatBytes(remainingBytes(item)) : dim),
   },
   {
     id: "down",
-    label: "Bajada",
-    menuLabel: "Velocidad de bajada",
+    label: "down",
+    menuLabel: "downSpeed",
     width: 80,
     sort: (item) => item.downSpeed,
     render: (item) => <span className={item.downSpeed > 0 ? "text-accent-ink" : ""}>{speedCell(item.downSpeed)}</span>,
   },
   {
     id: "up",
-    label: "Subida",
-    menuLabel: "Velocidad de subida",
+    label: "up",
+    menuLabel: "upSpeed",
     width: 80,
     sort: (item) => item.upSpeed,
     render: (item) =>
@@ -196,8 +209,8 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "eta",
-    label: "Tiempo",
-    menuLabel: "Tiempo restante",
+    label: "time",
+    menuLabel: "timeLeft",
     width: 66,
     sort: (item) => (item.etaSecs != null && (item.status === "downloading" || item.status === "transcribing") ? item.etaSecs : null),
     render: (item) =>
@@ -209,13 +222,13 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "peers",
-    label: "Pares",
-    menuLabel: "Pares (conectados / vistos)",
+    label: "peers",
+    menuLabel: "peersMenu",
     width: 72,
     sort: (item) => (item.kind === "torrent" ? item.peersLive ?? 0 : null),
-    render: (item) =>
+    render: (item, t) =>
       item.kind === "torrent" ? (
-        <span title={`${item.peersLive ?? 0} conectados · ${item.peersConnecting ?? 0} conectando · ${item.peersSeen ?? 0} vistos`}>
+        <span title={t.downloads.table.peersTitle(item.peersLive ?? 0, item.peersConnecting ?? 0, item.peersSeen ?? 0)}>
           {item.peersLive ?? 0}
           <span className="text-faint"> ({item.peersSeen ?? 0})</span>
         </span>
@@ -225,15 +238,15 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "uploaded",
-    label: "Subido",
-    menuLabel: "Total subido",
+    label: "uploaded",
+    menuLabel: "totalUploaded",
     width: 76,
     sort: (item) => (item.kind === "torrent" ? item.uploadedBytes : null),
     render: (item) => (item.kind === "torrent" ? formatBytes(item.uploadedBytes) : dim),
   },
   {
     id: "ratio",
-    label: "Ratio",
+    label: "ratio",
     width: 56,
     sort: (item) => shareRatio(item),
     render: (item) => {
@@ -244,7 +257,7 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "files",
-    label: "Archivos",
+    label: "files",
     width: 68,
     sort: (item) => item.files.filter((file) => file.included).length,
     render: (item) => {
@@ -255,8 +268,8 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "format",
-    label: "Formato",
-    menuLabel: "Formato / extracción",
+    label: "format",
+    menuLabel: "formatMenu",
     width: 170,
     sort: (item) => (item.kind === "media" ? mediaOptionsSummary(item.mediaOptions) : torrentExtractPlan(item)),
     render: (item) => {
@@ -272,8 +285,8 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "tracks",
-    label: "Pistas",
-    menuLabel: "Estado de pistas",
+    label: "tracks",
+    menuLabel: "tracksMenu",
     width: 150,
     sort: (item) => (item.kind === "torrent" ? torrentExtractSummary(item) : null),
     render: (item) => {
@@ -299,8 +312,8 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "integrity",
-    label: "Integridad",
-    menuLabel: "Integridad de los archivos",
+    label: "integrity",
+    menuLabel: "integrityMenu",
     width: 170,
     sort: (item) => integrityStatusText(item.integrity),
     render: (item) => {
@@ -324,7 +337,7 @@ const COLUMNS: ColumnDef[] = [
   },
   {
     id: "folder",
-    label: "Carpeta",
+    label: "folder",
     width: 200,
     sort: (item) => item.outputDir.toLowerCase(),
     render: (item) => (
@@ -391,6 +404,7 @@ function sanitizeSort(raw: unknown): SortState | null {
 }
 
 export function useDownloadColumns() {
+  const { t } = useI18n();
   const [visible, setVisible] = usePersistentState<ColumnId[]>("godconv-dl-columns", DEFAULT_VISIBLE, sanitizeVisible);
   const [widths, setWidths] = usePersistentState<Partial<Record<ColumnId, number>>>(
     "godconv-dl-widths",
@@ -419,17 +433,17 @@ export function useDownloadColumns() {
 
   const menuEntries = useMemo<MenuEntry[]>(
     () => [
-      { kind: "header", label: "Columnas visibles" },
+      { kind: "header", label: t.downloads.table.visibleColumns },
       ...COLUMNS.filter((col) => col.id !== "name").map<MenuEntry>((col) => ({
         kind: "check",
-        label: col.menuLabel ?? col.label,
+        label: columnMenuLabel(col, t),
         checked: visible.includes(col.id),
         onToggle: () => toggle(col.id),
       })),
       { kind: "separator" },
-      { kind: "item", label: "Restablecer columnas", onSelect: reset },
+      { kind: "item", label: t.downloads.table.resetColumns, onSelect: reset },
     ],
-    [reset, toggle, visible],
+    [reset, t, toggle, visible],
   );
 
   return { visible, widths, setWidths, sort, setSort, menuEntries };
@@ -463,6 +477,7 @@ export function DownloadsTable({
   empty,
 }: Props) {
   const { visible, widths, setWidths, sort, setSort } = columns;
+  const { t, locale } = useI18n();
   const anchor = useRef<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<{ id: ColumnId; startX: number; startWidth: number; width: number } | null>(null);
@@ -514,9 +529,10 @@ export function DownloadsTable({
       if (va == null) return 1;
       if (vb == null) return -1;
       if (typeof va === "number" && typeof vb === "number") return (va - vb) * factor;
-      return String(va).localeCompare(String(vb), "es", { numeric: true, sensitivity: "base" }) * factor;
+      return String(va).localeCompare(String(vb), locale, { numeric: true, sensitivity: "base" }) * factor;
     });
-  }, [items, sort]);
+    // `locale` también cambia con el idioma, y algunas claves de orden (estado, origen…) son textos.
+  }, [items, locale, sort]);
 
   const clickHeader = (id: ColumnId) => {
     setSort((prev) => {
@@ -707,20 +723,20 @@ export function DownloadsTable({
                     className={`flex h-8 w-full items-center gap-1 pl-3 pr-3.5 hover:bg-hover hover:text-ink ${
                       sorting ? "text-ink" : ""
                     }`}
-                    title={col.menuLabel ?? col.label}
+                    title={columnMenuLabel(col, t)}
                   >
-                    <span className="truncate">{col.label}</span>
+                    <span className="truncate">{columnLabel(col, t)}</span>
                     {sorting ? <span className="shrink-0 text-[9px] text-accent-ink">{sorting === "asc" ? "▲" : "▼"}</span> : null}
                   </button>
                   <span
                     role="separator"
                     aria-orientation="vertical"
-                    aria-label={`Ancho de ${col.label}`}
+                    aria-label={t.downloads.table.widthOf(columnLabel(col, t))}
                     aria-valuemin={min}
                     aria-valuemax={max}
                     aria-valuenow={width}
                     tabIndex={0}
-                    title="Arrastrar para cambiar el ancho. Doble clic o Inicio para restablecer."
+                    title={t.downloads.table.resizeHint}
                     onPointerDown={(event) => startResize(event, col)}
                     onPointerMove={(event) => moveResize(event, col)}
                     onPointerUp={(event) => endResize(event, col)}
@@ -777,7 +793,7 @@ export function DownloadsTable({
                     style={{ width: widthOf(col), maxWidth: widthOf(col) }}
                     className="h-8 overflow-hidden whitespace-nowrap border-b border-line/60 px-3 text-left text-ink"
                   >
-                    {col.render(item)}
+                    {col.render(item, t)}
                   </td>
                 ))}
                 <td aria-hidden style={{ width: slack }} className="border-b border-line/50 p-0" />

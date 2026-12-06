@@ -241,12 +241,12 @@ impl EventLog {
 
 fn label_for(target: Target, streams: &[(StreamDesc, String)]) -> (Option<StreamKind>, String) {
     match target {
-        Target::Container => (None, "contenedor".into()),
+        Target::Container => (None, tr!("contenedor", "container")),
         Target::Stream(index) => streams
             .iter()
             .find(|(desc, _)| desc.index == index)
             .map(|(desc, _)| (Some(desc.kind), desc.label.clone()))
-            .unwrap_or((None, format!("pista {index}"))),
+            .unwrap_or_else(|| (None, tr!("pista {index}", "track {index}"))),
     }
 }
 
@@ -315,7 +315,10 @@ pub(crate) fn events_to_issues(
                     } else {
                         Verdict::Warning
                     },
-                    format!("Imagen con errores en el {label}"),
+                    tr!(
+                        "Imagen con errores en el {label}",
+                        "Picture errors in the {label}"
+                    ),
                 ),
                 Some(StreamKind::Audio) => (
                     if zone.count >= 3 {
@@ -323,7 +326,10 @@ pub(crate) fn events_to_issues(
                     } else {
                         Verdict::Warning
                     },
-                    format!("Sonido con errores en el {label}"),
+                    tr!(
+                        "Sonido con errores en el {label}",
+                        "Sound errors in the {label}"
+                    ),
                 ),
                 None => (
                     if zone.count >= 3 {
@@ -331,7 +337,7 @@ pub(crate) fn events_to_issues(
                     } else {
                         Verdict::Warning
                     },
-                    "Estructura del archivo dañada".to_string(),
+                    tr!("Estructura del archivo dañada", "Damaged file structure"),
                 ),
             };
             let issue_kind = if zone.target == Target::Container {
@@ -343,7 +349,7 @@ pub(crate) fn events_to_issues(
             Issue::new(
                 issue_kind,
                 severity,
-                format!("{what} («{}»)", short(&zone.sample)),
+                tr!("{what} («{}»)", "{what} (“{}”)", short(&zone.sample)),
             )
             .on(label)
             .at(zone.start, end)
@@ -494,7 +500,7 @@ fn stopped_issue(reached: f64, duration: Option<f64>, last_error: Option<String>
         return Issue::new(
             IssueKind::Unreadable,
             Verdict::Unreadable,
-            format!("No se puede decodificar: {why}"),
+            tr!("No se puede decodificar: {why}", "Can't decode it: {why}"),
         );
     }
     let severity = match duration {
@@ -504,7 +510,10 @@ fn stopped_issue(reached: f64, duration: Option<f64>, last_error: Option<String>
     Issue::new(
         IssueKind::DecodeErrors,
         severity,
-        format!("La decodificación se paró: {why}"),
+        tr!(
+            "La decodificación se paró: {why}",
+            "Decoding stopped: {why}"
+        ),
     )
     .at(reached, None)
 }
@@ -633,6 +642,20 @@ mod tests {
         assert_eq!(issues[0].stream.as_deref(), Some("vídeo"));
         assert_eq!(issues[1].severity, Verdict::Warning);
         assert_eq!(issues[1].stream.as_deref(), Some("audio 2 (eng)"));
+    }
+
+    #[test]
+    fn issues_in_english() {
+        crate::i18n::tests::english();
+        let s = streams();
+        let mut log = EventLog::default();
+        log.push_line("[in#0/matroska,webm @ 01] File ended prematurely", 10.0, &s);
+        let issues = events_to_issues(&log.events, &s, &[0.0]);
+        assert_eq!(
+            issues[0].detail,
+            "Damaged file structure (“File ended prematurely”)"
+        );
+        assert_eq!(issues[0].stream.as_deref(), Some("container"));
     }
 
     #[test]

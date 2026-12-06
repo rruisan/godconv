@@ -13,4 +13,4 @@ pub use engine::installed_languages;
 pub use language::{
     bcp47_for_iso, has_engine_for, language_from_hint, resolve_language, OcrLanguage,
 };
-pub use pipeline::{ocr_sup_to_cues, BASE_PERCENT, STAGE_DECODE};
+pub use pipeline::{ocr_sup_to_cues, BASE_PERCENT};

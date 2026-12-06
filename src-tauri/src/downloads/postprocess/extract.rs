@@ -90,7 +90,7 @@ pub(crate) async fn kick_pending_extracts(app: &AppHandle, items: &[DownloadItem
                 continue;
             }
             let control = tracks::ExtractControl::default();
-            control.set_stage("En cola");
+            control.set_stage(tr_str!("En cola", "Queued"));
             rec.status = "extracting".into();
             rec.error = None;
             rec.notes.clear();
@@ -119,13 +119,13 @@ async fn run_extract_job(
     rec: TorrentExtractRecord,
     control: tracks::ExtractControl,
 ) {
-    control.set_stage("En cola");
+    control.set_stage(tr_str!("En cola", "Queued"));
     let _permit = EXTRACT_SLOT.acquire().await.ok();
     if control.is_cancelled() {
         return;
     }
     let _active = control.begin();
-    control.set_stage("Empezando");
+    control.set_stage(tr_str!("Empezando", "Starting"));
     let videos = video_paths_for(&item);
     let plan = tracks::ExtractPlan::new(
         &rec.extract_audio,
@@ -137,7 +137,10 @@ async fn run_extract_job(
     };
 
     if !control.is_cancelled() && plan.wants_subs() && !plan.subs_original() && !videos.is_empty() {
-        control.set_stage("Comprobando el OCR de los subtítulos");
+        control.set_stage(tr_str!(
+            "Comprobando el OCR de los subtítulos",
+            "Checking subtitle OCR"
+        ));
         let offers = missing_ocr_packs(&app, &videos).await;
         if !offers.is_empty() {
             let mut hub = state.downloads.lock().await;
@@ -173,7 +176,10 @@ async fn run_extract_job(
             files: Vec::new(),
             notes: Vec::new(),
             ocr_langs: Vec::new(),
-            error: Some("No hay vídeos completos para extraer pistas.".into()),
+            error: Some(tr!(
+                "No hay vídeos completos para extraer pistas.",
+                "There are no complete videos to extract tracks from."
+            )),
             cancelled: false,
         }
     } else {
@@ -206,7 +212,7 @@ async fn run_extract_job(
     stored.ocr_suggest = suggest;
     if outcome.cancelled {
         stored.status = "error".into();
-        stored.error = Some("Extracción cancelada.".into());
+        stored.error = Some(tr!("Extracción cancelada.", "Extraction cancelled."));
     } else {
         stored.extracted_files = outcome.files;
         stored.notes = outcome.notes;
@@ -214,7 +220,10 @@ async fn run_extract_job(
             stored.status = "error".into();
             stored.error = outcome.error.or_else(|| {
                 Some(if stored.notes.is_empty() {
-                    "No había pistas de audio o subtítulos para extraer.".into()
+                    tr!(
+                        "No había pistas de audio o subtítulos para extraer.",
+                        "There were no audio or subtitle tracks to extract."
+                    )
                 } else {
                     stored.notes.join(" ")
                 })

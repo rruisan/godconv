@@ -22,7 +22,7 @@ pub(super) fn reload_torrent_item(api: &Api, id: u32) -> Result<DownloadItem, St
         .into_iter()
         .find(|torrent| torrent.id.map(|value| value as u32) == Some(id))
         .map(map_item)
-        .ok_or_else(|| "No encuentro ese torrent.".to_string())?;
+        .ok_or_else(|| tr!("No encuentro ese torrent.", "Can't find that torrent."))?;
     fill_torrent_files(api, &mut item);
     Ok(item)
 }

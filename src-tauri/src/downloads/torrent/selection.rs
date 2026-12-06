@@ -78,6 +78,9 @@ pub(super) async fn wait_and_update_only_files(
         }
     }
     Err(last_err.unwrap_or_else(|| {
-        "El torrent sigue preparando los archivos. Prueba otra vez en un momento.".into()
+        tr!(
+            "El torrent sigue preparando los archivos. Prueba otra vez en un momento.",
+            "The torrent is still preparing its files. Try again in a moment."
+        )
     }))
 }

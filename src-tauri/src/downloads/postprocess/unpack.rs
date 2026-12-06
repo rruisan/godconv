@@ -131,11 +131,14 @@ pub(crate) async fn kick_archive_jobs(app: &AppHandle, items: &[DownloadItem]) {
             let unpack_err = match &outcome {
                 Ok(Ok(_)) => None,
                 Ok(Err(err)) => Some(err.clone()),
-                Err(err) => Some(format!("La descompresión se interrumpió: {err}")),
+                Err(err) => Some(tr!(
+                    "La descompresión se interrumpió: {err}",
+                    "Unpacking was interrupted: {err}"
+                )),
             };
             let retry = unpack_err
                 .as_ref()
-                .is_some_and(|err| err.contains("aún no está completo"));
+                .is_some_and(|err| archives::is_incomplete(err));
             let unpacked_ok = unpack_err.is_none();
             if let Some(state) = app.try_state::<AppState>() {
                 let mut hub = state.downloads.lock().await;

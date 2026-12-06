@@ -48,10 +48,14 @@ pub async fn add(
 ) -> Result<DownloadItem, String> {
     let url = normalize_media_url(&url);
     if url.trim().is_empty() {
-        return Err("Pega un enlace de vídeo.".into());
+        return Err(tr!("Pega un enlace de vídeo.", "Paste a video link."));
     }
-    std::fs::create_dir_all(&output_dir)
-        .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+    std::fs::create_dir_all(&output_dir).map_err(|e| {
+        tr!(
+            "No se pudo crear la carpeta de salida: {e}",
+            "Couldn't create the output folder: {e}"
+        )
+    })?;
 
     let handle = {
         let mut hub = state.media.lock().await;
@@ -242,7 +246,10 @@ pub async fn start(app: AppHandle, state: &AppState, id: u32) -> Result<(), Stri
             return Ok(());
         }
         if snap.status == "done" {
-            return Err("Esta descarga ya está completada.".into());
+            return Err(tr!(
+                "Esta descarga ya está completada.",
+                "This download is already complete."
+            ));
         }
     }
 
@@ -283,9 +290,7 @@ pub async fn start(app: AppHandle, state: &AppState, id: u32) -> Result<(), Stri
 pub async fn forget(app: AppHandle, state: &AppState, id: u32) -> Result<(), String> {
     let handle = {
         let mut hub = state.media.lock().await;
-        hub.jobs
-            .remove(&id)
-            .ok_or_else(|| "No encuentro esa descarga.".to_string())?
+        hub.jobs.remove(&id).ok_or_else(download_not_found)?
     };
     handle.cancelled.store(true, Ordering::SeqCst);
     kill_job(&handle);
@@ -306,9 +311,7 @@ async fn remove_archive(app: &AppHandle, handle: &MediaHandle) {
 pub async fn delete(app: AppHandle, state: &AppState, id: u32) -> Result<(), String> {
     let handle = {
         let mut hub = state.media.lock().await;
-        hub.jobs
-            .remove(&id)
-            .ok_or_else(|| "No encuentro esa descarga.".to_string())?
+        hub.jobs.remove(&id).ok_or_else(download_not_found)?
     };
     handle.cancelled.store(true, Ordering::SeqCst);
     kill_job(&handle);
@@ -494,8 +497,9 @@ fn join_notes(first: Option<String>, second: Option<String>) -> Option<String> {
 
 async fn require_job(state: &AppState, id: u32) -> Result<Arc<MediaHandle>, String> {
     let hub = state.media.lock().await;
-    hub.jobs
-        .get(&id)
-        .cloned()
-        .ok_or_else(|| "No encuentro esa descarga.".into())
+    hub.jobs.get(&id).cloned().ok_or_else(download_not_found)
+}
+
+fn download_not_found() -> String {
+    tr!("No encuentro esa descarga.", "Can't find that download.")
 }

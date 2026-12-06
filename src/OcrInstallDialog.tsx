@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { msg, useI18n } from "./i18n";
 import { Dialog, DialogFooter, DialogHeader, buttonClass } from "./ui";
 import type { OcrInstallStatus, OcrPackOffer } from "./types";
 
@@ -21,10 +22,10 @@ type Phase = "ask" | "running" | "done";
 function packPhase(status: OcrInstallStatus) {
   if (status.bytesTotal && (status.bytesDone ?? 0) < status.bytesTotal) {
     const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));
-    return `descargando ${mb(status.bytesDone ?? 0)} / ${mb(status.bytesTotal)} MB`;
+    return msg().ocr.downloadingMb(mb(status.bytesDone ?? 0), mb(status.bytesTotal));
   }
-  if (status.bytesTotal || (status.percent ?? 0) >= 100) return "instalando…";
-  return "preparando en Windows Update…";
+  if (status.bytesTotal || (status.percent ?? 0) >= 100) return msg().ocr.installingPack;
+  return msg().ocr.preparing;
 }
 
 function clock(secs: number) {
@@ -36,12 +37,13 @@ function clock(secs: number) {
 export function OcrInstallDialog({
   offers,
   context,
-  declineLabel = "Seguir sin instalar",
+  declineLabel,
   onDecline,
   onDismiss,
   onFinished,
 }: Props) {
   const [phase, setPhase] = useState<Phase>("ask");
+  const { t } = useI18n();
   const [status, setStatus] = useState<OcrInstallStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rebootPending, setRebootPending] = useState(false);
@@ -133,19 +135,18 @@ export function OcrInstallDialog({
         title={
           phase === "done"
             ? failed.length === 0
-              ? "OCR de subtítulos instalado"
-              : "No se pudo instalar todo"
-            : "Instalar el OCR de subtítulos"
+              ? t.ocr.titleDone
+              : t.ocr.titlePartial
+            : t.ocr.titleAsk
         }
-        subtitle="Componente de Windows"
+        subtitle={t.ocr.subtitle}
       />
 
       <div className="flex flex-col gap-3 px-5 pb-5 text-[13px] leading-relaxed text-mute">
         {phase === "ask" ? (
           <>
             <p>
-              {context} Para pasar los subtítulos de imagen (PGS) a texto, Windows necesita el paquete de
-              reconocimiento de {offers.length === 1 ? "este idioma" : "estos idiomas"}:
+              {context} {t.ocr.needs(offers.length)}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {offers.map((offer) => (
@@ -158,15 +159,11 @@ export function OcrInstallDialog({
               ))}
             </div>
             <p className="text-xs text-faint">
-              Los instala Windows Update y te pedirá permiso de administrador. El primero puede tardar un buen rato
-              (a veces 10–20 min): Windows descarga y prepara cientos de MB de componentes de idioma; los siguientes
-              van más rápido. Sin {offers.length === 1 ? "él" : "ellos"}, el texto sale aproximado o el subtítulo se
-              guarda como imagen (.sup).
+              {t.ocr.howItWorks(offers.length)}
             </p>
             {rebootPending ? (
               <p className="rounded-md border-l-2 border-danger bg-danger/10 px-3 py-2 text-xs text-danger">
-                Windows tiene actualizaciones pendientes de reiniciar. Hasta que reinicies, Windows Update suele dejar
-                estas instalaciones paradas mucho tiempo. Mejor reinicia el PC antes y vuelve a intentarlo.
+                {t.ocr.rebootPending}
               </p>
             ) : null}
           </>
@@ -176,12 +173,12 @@ export function OcrInstallDialog({
           <>
             <p className="text-ink">
               {cancelling
-                ? "Cancelando…"
+                ? t.ocr.cancelling
                 : status?.current
                   ? `${status.current} (${Math.min(done + 1, total)}/${total}) · ${packPhase(status)}`
                   : done === 0
-                    ? "Esperando el permiso de Windows…"
-                    : "Terminando…"}
+                    ? t.ocr.waitingPermission
+                    : t.ocr.finishing}
             </p>
             <div className="h-1.5 overflow-hidden rounded-full bg-raised">
               <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} />
@@ -189,8 +186,8 @@ export function OcrInstallDialog({
             <p className="flex justify-between text-xs text-faint">
               <span>
                 {status?.current
-                  ? "Windows Update trabaja por su cuenta; aunque parezca parado, suele seguir avanzando."
-                  : "Si aparece el aviso de Windows, pulsa «Sí» para continuar."}
+                  ? t.ocr.workingAlone
+                  : t.ocr.pressYes}
               </span>
               {status?.current && status.elapsedSecs > 0 ? (
                 <span className="shrink-0 pl-3 tabular-nums">{clock(status.elapsedSecs)}</span>
@@ -198,7 +195,7 @@ export function OcrInstallDialog({
             </p>
             {rebootPending && status?.current ? (
               <p className="text-xs text-danger">
-                Hay un reinicio de Windows pendiente: si no avanza, cancela, reinicia el PC y vuelve a intentarlo.
+                {t.ocr.rebootStuck}
               </p>
             ) : null}
           </>
@@ -208,8 +205,8 @@ export function OcrInstallDialog({
           <>
             {installed.length > 0 ? (
               <p className="rounded-md border-l-2 border-ok bg-ok/10 px-3 py-2 text-xs text-ink">
-                Instalado: {installed.map(labelOf).join(", ")}.
-                {status.restartNeeded ? " Windows pide reiniciar para terminar de aplicarlo." : ""}
+                {t.ocr.installed(installed.map(labelOf).join(", "))}
+                {status.restartNeeded ? t.ocr.restartNeeded : ""}
               </p>
             ) : null}
             {status.errors.length > 0 ? (
@@ -221,8 +218,7 @@ export function OcrInstallDialog({
             ) : null}
             {failed.length > 0 ? (
               <p className="text-xs text-faint">
-                Lo que no se pudo instalar se sigue procesando con el OCR que ya tienes (texto aproximado) o se guarda
-                como imagen.
+                {t.ocr.fallback}
               </p>
             ) : null}
           </>
@@ -239,14 +235,14 @@ export function OcrInstallDialog({
               onClick={onDecline}
               className={buttonClass("secondary", "md")}
             >
-              {declineLabel}
+              {declineLabel ?? t.ocr.continueWithout}
             </button>
             <button
               type="button"
               onClick={() => void install(offers.map((offer) => offer.capability))}
               className={buttonClass("primary", "md")}
             >
-              Instalar
+              {t.ocr.install}
             </button>
           </>
         ) : null}
@@ -257,17 +253,17 @@ export function OcrInstallDialog({
               onClick={() => void cancel()}
               disabled={cancelling}
               className={`${buttonClass("secondary", "md")} text-danger`}
-              title="Corta la instalación; lo ya instalado se queda"
+              title={t.ocr.cancelTitle}
             >
-              Cancelar
+              {t.common.cancel}
             </button>
             <button
               type="button"
               onClick={onDismiss}
               className={buttonClass("secondary", "md")}
-              title="La instalación sigue en segundo plano"
+              title={t.ocr.hideTitle}
             >
-              Ocultar
+              {t.ocr.hide}
             </button>
           </>
         ) : null}
@@ -279,7 +275,7 @@ export function OcrInstallDialog({
                 onClick={() => void install(failed)}
                 className={buttonClass("secondary", "md")}
               >
-                Reintentar
+                {t.ocr.retry}
               </button>
             ) : null}
             <button
@@ -287,7 +283,7 @@ export function OcrInstallDialog({
               onClick={() => onFinished(status)}
               className={buttonClass("primary", "md")}
             >
-              Continuar
+              {t.ocr.continue}
             </button>
           </>
         ) : null}

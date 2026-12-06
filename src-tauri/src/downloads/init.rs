@@ -26,7 +26,10 @@ pub async fn initialize(app: AppHandle) {
         hub.load_extracts();
         hub.load_unpacked();
         hub.load_integrity(integrity_path.clone());
-        hub.init_error = Some(format!("No se pudo crear la carpeta de descargas: {err}"));
+        hub.init_error = Some(tr!(
+            "No se pudo crear la carpeta de descargas: {err}",
+            "Couldn't create the downloads folder: {err}"
+        ));
         return;
     }
     if let Err(err) = std::fs::create_dir_all(&persist_dir) {
@@ -37,7 +40,10 @@ pub async fn initialize(app: AppHandle) {
         hub.load_extracts();
         hub.load_unpacked();
         hub.load_integrity(integrity_path.clone());
-        hub.init_error = Some(format!("No se pudo crear la carpeta de sesión: {err}"));
+        hub.init_error = Some(tr!(
+            "No se pudo crear la carpeta de sesión: {err}",
+            "Couldn't create the session folder: {err}"
+        ));
         return;
     }
 
