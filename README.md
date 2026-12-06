@@ -92,6 +92,16 @@ La versión vive en `package.json`; `tauri.conf.json` la lee de ahí.
 
 La clave del actualizador se genera una sola vez (`npx tauri signer generate -w $HOME\.tauri\godconv.key`). La pública va en `plugins.updater.pubkey` de `tauri.conf.json`; la privada y su contraseña, en los secrets del repositorio `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Si se pierde la privada, las versiones instaladas ya no podrán actualizarse solas: guárdala con una copia de seguridad.
 
+### Cuándo toca una versión
+
+```powershell
+npm run release:check
+```
+
+Mira lo que ha entrado en `develop` desde la última versión publicada y, por el tipo de cada commit, dice si toca sacar otra y con qué número: `fix`/`perf` piden un parche, `feat` una versión menor y un cambio que rompe compatibilidad (`feat!:` o `BREAKING CHANGE`) una mayor (una menor mientras sea 0.x); `docs`, `ci`, `refactor` y demás no piden versión por sí solos. Si la versión ya está preparada en `develop`, recuerda que falta el pull request a `main`.
+
+Para que avise solo cada vez que haces `git pull` en `develop`, actívalo una vez con `npm run hooks` (usa los hooks de `.githooks/`). Si no toca publicar, no dice nada.
+
 ## Contribuir
 
 Los PR son bienvenidos. Lee [CONTRIBUTING.md](CONTRIBUTING.md) antes de empezar.

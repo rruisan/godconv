@@ -1,0 +1,7 @@
+#!/bin/sh
+# Tras un git pull en develop, avisa si lo que ha entrado pide publicar una
+# versión (scripts/release-check.ps1). Se activa con: npm run hooks
+
+[ "$(git rev-parse --abbrev-ref HEAD)" = "develop" ] || exit 0
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/release-check.ps1 -Hook -NoFetch || true
+exit 0

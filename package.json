@@ -14,6 +14,8 @@
     "fetch-7zip": "powershell -ExecutionPolicy Bypass -File scripts/fetch-7zip.ps1",
     "fetch-tools": "npm run fetch-ffmpeg && npm run fetch-ytdlp && npm run fetch-7zip",
     "release": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1",
+    "release:check": "powershell -ExecutionPolicy Bypass -File scripts/release-check.ps1",
+    "hooks": "git config core.hooksPath .githooks",
     "icons": "node scripts/render-icons.mjs && tauri icon public/icons/logo-1024.png"
   },
   "dependencies": {
