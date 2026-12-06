@@ -12,7 +12,7 @@
 
 The engine is written in Rust ([Tauri](https://tauri.app/) 2). Torrents use [librqbit](https://github.com/ikatson/rqbit), video uses [yt-dlp](https://github.com/yt-dlp/yt-dlp), and FFmpeg and [7-Zip](https://www.7-zip.org/) (for RAR files) ship embedded as sidecars.
 
-> The app's interface is in Spanish for now; English is on the way. Below, on-screen labels are quoted as they appear in the app, with their meaning in parentheses.
+> The app is available in English and Spanish: the installer asks which one to use, and you can switch at any time from the app (bottom left).
 
 ## Download
 
@@ -56,15 +56,15 @@ The engine uses yt-dlp, so any public platform yt-dlp can read works. Videos are
 
 ### Conversion
 
-1. Choose **Audio** or **Subtítulos** (Subtitles).
+1. Choose **Audio** or **Subtitles**.
 2. Drag files in or click the drop zone.
 3. Choose the target format (and quality, for audio).
-4. Choose the output folder and click **Convertir a …** (Convert to …).
+4. Choose the output folder and click **Convert to …**.
 5. You can cancel a running job.
 
 ## Audio
 
-Any container FFmpeg can read (MP3, WAV, FLAC, AAC/M4A, OGG, Opus, AIFF, ALAC, WMA, AC3, MKV, MP4…). **Máxima** (Maximum) quality uses the target format's highest bitrate or compression level.
+Any container FFmpeg can read (MP3, WAV, FLAC, AAC/M4A, OGG, Opus, AIFF, ALAC, WMA, AC3, MKV, MP4…). **Maximum** quality uses the target format's highest bitrate or compression level.
 
 ## Subtitles
 

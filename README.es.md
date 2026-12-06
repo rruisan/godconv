@@ -12,6 +12,8 @@
 
 El motor va en Rust ([Tauri](https://tauri.app/) 2). Los torrents usan [librqbit](https://github.com/ikatson/rqbit), el vídeo [yt-dlp](https://github.com/yt-dlp/yt-dlp), y FFmpeg y [7-Zip](https://www.7-zip.org/) (para los RAR) viajan embebidos como sidecars.
 
+> La app está en español e inglés: el instalador pregunta cuál usar y se puede cambiar cuando quieras desde la app (abajo a la izquierda).
+
 ## Descargar
 
 Baja el instalador `GodConv_X.Y.Z_x64-setup.exe` de la [última versión](https://github.com/rruisan/godconv/releases/latest). Se instala para tu usuario, sin permisos de administrador.
