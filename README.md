@@ -8,9 +8,17 @@
 
 El motor va en Rust ([Tauri](https://tauri.app/) 2). Los torrents usan [librqbit](https://github.com/ikatson/rqbit), el vídeo [yt-dlp](https://github.com/yt-dlp/yt-dlp), y FFmpeg y [7-Zip](https://www.7-zip.org/) (para los RAR) viajan embebidos como sidecars.
 
-## Requisitos
+## Descargar
 
-- Node.js 20+
+Baja el instalador `GodConv_X.Y.Z_x64-setup.exe` de la [última versión](https://github.com/rruisan/godconv/releases/latest). Se instala para tu usuario, sin permisos de administrador.
+
+Windows SmartScreen puede avisar la primera vez, porque el instalador no lleva firma de Windows: pulsa **Más información → Ejecutar de todos modos**.
+
+La app avisa sola cuando hay una versión nueva y se actualiza desde dentro (abajo a la izquierda, junto al número de versión). Las actualizaciones van firmadas: si el instalador descargado no coincide con la firma, no se instala.
+
+## Requisitos para compilar
+
+- Node.js 22+
 - Rust (stable)
 - En Windows: [Build Tools de Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) con la carga **Desktop development with C++**
 - FFmpeg / ffprobe, yt-dlp y 7-Zip como sidecars (no hace falta instalarlos en el sistema)
@@ -63,6 +71,20 @@ Los subtítulos de **imagen** (PGS, VobSub) no se convierten a texto: eso requie
 ```powershell
 npm run tauri build
 ```
+
+El build firma los artefactos del actualizador, así que necesita la clave privada en `TAURI_SIGNING_PRIVATE_KEY` (y su contraseña en `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Para probar sin ella: `npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'`.
+
+## Publicar una versión
+
+```powershell
+npm run release -- 0.2.0
+```
+
+Sube la versión en `package.json`, `package-lock.json`, `Cargo.toml` y `Cargo.lock`, hace el commit `chore(release): v0.2.0`, crea el tag `v0.2.0` y lo sube. Al llegar el tag, [GitHub Actions](.github/workflows/release.yml) pasa los tests, compila el instalador, lo firma y crea la Release con el instalador, su firma y `latest.json`, que es lo que consulta la app para actualizarse. Las notas de la versión salen de los commits desde la anterior.
+
+La versión vive en `package.json`; `tauri.conf.json` la lee de ahí.
+
+La clave del actualizador se genera una sola vez (`npx tauri signer generate -w $HOME\.tauri\godconv.key`). La pública va en `plugins.updater.pubkey` de `tauri.conf.json`; la privada y su contraseña, en los secrets del repositorio `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Si se pierde la privada, las versiones instaladas ya no podrán actualizarse solas: guárdala con una copia de seguridad.
 
 ## Contribuir
 

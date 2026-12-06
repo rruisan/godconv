@@ -4,7 +4,7 @@ mod state;
 
 pub use state::AppState;
 
-use crate::{convert, downloads, integrity, ocr, probe};
+use crate::{convert, downloads, integrity, ocr, probe, updates};
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -13,7 +13,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new())
+        .manage(updates::PendingUpdate::default())
         .setup(|app| {
             let log_dir = crate::infra::log::init(app.handle());
             tracing::info!(
@@ -69,6 +71,8 @@ pub fn run() {
             integrity::commands::integrity_check,
             integrity::commands::integrity_cancel,
             crate::infra::log::client_log,
+            updates::commands::update_check,
+            updates::commands::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,0 +1,95 @@
+# Al subir un tag vX.Y.Z (npm run release -- X.Y.Z): tests, instalador de Windows
+# firmado para el actualizador y Release en GitHub con el instalador y latest.json.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Comprobar que el tag coincide con la versión
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tag -ne $pkg) { throw "El tag v$tag no coincide con package.json ($pkg)." }
+
+      - name: Comprobar la clave del actualizador
+        shell: pwsh
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $pub = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater.pubkey
+          if (-not $pub -or $pub.StartsWith("PENDIENTE")) { throw "Falta la clave pública del actualizador en src-tauri/tauri.conf.json." }
+          if (-not $env:SIGNING_KEY) { throw "Falta el secret TAURI_SIGNING_PRIVATE_KEY en el repositorio." }
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Dependencias
+        run: npm ci
+
+      - name: Sidecars (FFmpeg, yt-dlp, 7-Zip)
+        run: npm run fetch-tools
+
+      - name: Tests
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cd src-tauri
+          cargo test --lib --locked
+
+      - name: Notas de la versión
+        id: notes
+        shell: bash
+        run: |
+          prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          {
+            echo 'body<<GODCONV_NOTES'
+            if [ -z "$prev" ]; then
+              echo '- Primera versión publicada.'
+            else
+              git log --no-merges --format='- %s' "$prev..$GITHUB_REF_NAME" | grep -v '^- chore(release):' || true
+            fi
+            echo 'GODCONV_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Instalador y Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: GodConv ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true

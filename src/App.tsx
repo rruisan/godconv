@@ -4,6 +4,7 @@ import { DownloadsView } from "./DownloadsView";
 import { IconConvert, IconDownload, IconMoon, IconSun } from "./icons";
 import { applyTheme, persistTheme, readTheme, type Theme } from "./theme";
 import type { AppSection } from "./types";
+import { UpdateNotice } from "./UpdateNotice";
 
 const SECTIONS: { id: AppSection; label: string; icon: typeof IconDownload }[] = [
   { id: "downloads", label: "Descargas", icon: IconDownload },
@@ -60,6 +61,7 @@ export default function App() {
           })}
         </div>
         <div className="mt-auto border-t border-line pt-2">
+          <UpdateNotice />
           <button
             type="button"
             onClick={toggleTheme}

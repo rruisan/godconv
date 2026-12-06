@@ -35,6 +35,13 @@ $ffprobeDest = Join-Path $binDir "ffprobe-$triple.exe"
 Copy-Item $ffmpeg.FullName $ffmpegDest -Force
 Copy-Item $ffprobe.FullName $ffprobeDest -Force
 
+# El build es GPL: su licencia viaja con el instalador.
+$license = Get-ChildItem $extract -Recurse -Filter LICENSE.txt | Select-Object -First 1
+if (-not $license) {
+    throw "No se encontro LICENSE.txt en el ZIP de FFmpeg."
+}
+Copy-Item $license.FullName (Join-Path $binDir "ffmpeg-LICENSE.txt") -Force
+
 Write-Host "Listo:"
 Write-Host "  $ffmpegDest"
 Write-Host "  $ffprobeDest"

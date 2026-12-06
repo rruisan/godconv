@@ -13,5 +13,6 @@ mod probe;
 mod shared;
 mod tracks;
 mod transcribe;
+mod updates;
 
 pub use app::run;
