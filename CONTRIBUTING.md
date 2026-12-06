@@ -32,6 +32,8 @@ Requisitos y detalles en el [README](README.md).
    npm run build
    ```
 
+   GitHub pasa lo mismo (salvo clippy) en cada pull request, y no se puede fusionar hasta que el check **Tests** salga en verde.
+
 4. Commits en español con [Conventional Commits](https://www.conventionalcommits.org/es/) y en una sola línea, por ejemplo `fix(descargas): reintenta cuando falta un volumen`.
 
 ## Licencia de las contribuciones
