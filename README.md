@@ -6,14 +6,14 @@
 
 **GodConv** es una app de escritorio para bajar y convertir en local: vídeos de YouTube, Vimeo, TikTok y otras webs públicas, torrents, audio y subtítulos. Sin cuentas ni nube; eliges calidad, formato y archivos antes de descargar.
 
-El motor va en Rust ([Tauri](https://tauri.app/) 2). Los torrents usan [librqbit](https://github.com/ikatson/rqbit), el vídeo [yt-dlp](https://github.com/yt-dlp/yt-dlp) y FFmpeg viaja embebido como sidecar.
+El motor va en Rust ([Tauri](https://tauri.app/) 2). Los torrents usan [librqbit](https://github.com/ikatson/rqbit), el vídeo [yt-dlp](https://github.com/yt-dlp/yt-dlp), y FFmpeg y [7-Zip](https://www.7-zip.org/) (para los RAR) viajan embebidos como sidecars.
 
 ## Requisitos
 
 - Node.js 20+
 - Rust (stable)
 - En Windows: [Build Tools de Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) con la carga **Desktop development with C++**
-- FFmpeg / ffprobe y yt-dlp como sidecars (no hace falta instalarlos en el sistema)
+- FFmpeg / ffprobe, yt-dlp y 7-Zip como sidecars (no hace falta instalarlos en el sistema)
 
 ## Arranque
 
@@ -23,11 +23,11 @@ npm run fetch-tools
 npm run tauri dev
 ```
 
-`fetch-tools` descarga el build GPL win64 de [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases) y el `yt-dlp.exe` oficial, y los deja en `src-tauri/binaries/` con el triple de Rust (`ffmpeg-x86_64-pc-windows-msvc.exe`, `yt-dlp-x86_64-pc-windows-msvc.exe`, etc.). Esos binarios no van al git.
+`fetch-tools` descarga el build GPL win64 de [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases), el `yt-dlp.exe` oficial y 7-Zip (versión fijada y comprobada por SHA-256), y los deja en `src-tauri/binaries/` con el triple de Rust (`ffmpeg-x86_64-pc-windows-msvc.exe`, `yt-dlp-x86_64-pc-windows-msvc.exe`, etc.). Esos binarios no van al git.
 
-Por separado: `npm run fetch-ffmpeg` y `npm run fetch-ytdlp`.
+Por separado: `npm run fetch-ffmpeg`, `npm run fetch-ytdlp` y `npm run fetch-7zip`.
 
-Si FFmpeg o yt-dlp están en el `PATH`, la app también puede usarlos.
+Si FFmpeg, yt-dlp o 7-Zip están en el `PATH`, la app también puede usarlos.
 
 ## Uso
 

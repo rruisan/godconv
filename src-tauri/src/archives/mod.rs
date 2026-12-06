@@ -1,11 +1,13 @@
 //! Descompresión segura (zip-slip, enlaces) de lo que traen las descargas:
-//! zip, tar(.gz/.bz2/.xz), gz/bz2/xz sueltos, 7z y RAR multivolumen.
+//! zip, tar(.gz/.bz2/.xz), gz/bz2/xz sueltos, 7z y RAR multivolumen (estos dos, con
+//! 7-Zip como programa aparte cuando hace falta).
 
 mod compressed;
 mod detect;
 mod errors;
 mod merge;
 mod rar;
+mod seven_zip;
 mod sevenz;
 mod tarball;
 #[cfg(test)]

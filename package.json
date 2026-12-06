@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "fetch-ffmpeg": "powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1",
     "fetch-ytdlp": "powershell -ExecutionPolicy Bypass -File scripts/fetch-ytdlp.ps1",
-    "fetch-tools": "npm run fetch-ffmpeg && npm run fetch-ytdlp",
+    "fetch-7zip": "powershell -ExecutionPolicy Bypass -File scripts/fetch-7zip.ps1",
+    "fetch-tools": "npm run fetch-ffmpeg && npm run fetch-ytdlp && npm run fetch-7zip",
     "icons": "node scripts/render-icons.mjs && tauri icon public/icons/logo-1024.png"
   },
   "dependencies": {

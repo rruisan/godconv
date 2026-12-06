@@ -11,11 +11,11 @@ src/
 ├── app/                 Raíz de composición: plugins, `AppState`, arranque y registro de comandos.
 │
 ├── shared/              Utilidades puras, sin Tauri ni procesos (rutas seguras, nombres…).
-├── infra/               Binarios externos (sidecars, ffmpeg/ffprobe/yt-dlp), disco físico de una ruta y turnos de disco/CPU (`throttle`).
+├── infra/               Binarios externos (sidecars, ffmpeg/ffprobe/yt-dlp/7-Zip), disco físico de una ruta y turnos de disco/CPU (`throttle`).
 ├── formats/             Formatos de salida: argumentos de audio y lectura/escritura de subtítulos.
 ├── probe/               ffprobe: tipo de archivo, duración y pistas.
 ├── ocr/                 OCR de subtítulos PGS con Windows y sus paquetes de idioma (`ocr/packs`).
-├── archives/            Descompresión segura (zip, tar.*, 7z, RAR…), un archivo por formato.
+├── archives/            Descompresión segura (zip, tar.*, 7z, RAR…), un archivo por formato; RAR y 7z raros, con 7-Zip.
 ├── tracks/              Extracción de pistas de audio/subtítulos de vídeos (cada pista se verifica al extraerla).
 ├── integrity/           Integridad de archivos: marcas de tiempo de cada paquete, decodificación, subtítulos,
 │                        SHA-1 de piezas de torrent, caché de resultados y verificación manual (comandos).

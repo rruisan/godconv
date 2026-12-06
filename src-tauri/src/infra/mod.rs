@@ -1,4 +1,4 @@
-//! Integración con los binarios externos (sidecars de ffmpeg, ffprobe y yt-dlp) y con el
+//! Integración con los binarios externos (sidecars de ffmpeg, ffprobe, yt-dlp y 7-Zip) y con el
 //! sistema (en qué disco vive cada archivo).
 
 pub mod disk;

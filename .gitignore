@@ -14,6 +14,7 @@ dist-ssr
 src-tauri/binaries/ffmpeg*
 src-tauri/binaries/ffprobe*
 src-tauri/binaries/yt-dlp*
+src-tauri/binaries/7z*
 
 # Editor directories and files
 .vscode/*
