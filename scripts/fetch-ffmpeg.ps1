@@ -21,7 +21,10 @@ if (Test-Path $extract) {
     Remove-Item $extract -Recurse -Force
 }
 Write-Host "Extrayendo..."
-Expand-Archive -Path $zip -DestinationPath $extract -Force
+# Con .NET y no con Expand-Archive: lanzado desde PowerShell 7 (como en GitHub Actions),
+# Windows PowerShell carga un modulo Archive que no es el suyo y Expand-Archive falla.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $extract)
 
 $ffmpeg = Get-ChildItem $extract -Recurse -Filter ffmpeg.exe | Select-Object -First 1
 $ffprobe = Get-ChildItem $extract -Recurse -Filter ffprobe.exe | Select-Object -First 1

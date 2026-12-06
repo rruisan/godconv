@@ -53,7 +53,10 @@ jobs:
       - name: Dependencias
         run: npm ci
 
+      # Desde cmd: los scripts usan Windows PowerShell y, lanzado desde PowerShell 7,
+      # heredaría sus módulos.
       - name: Sidecars (FFmpeg, yt-dlp, 7-Zip)
+        shell: cmd
         run: npm run fetch-tools
 
       - name: Tests
