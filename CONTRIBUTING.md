@@ -19,7 +19,7 @@ Requisitos y detalles en el [README](README.md).
 
 ## Pull requests
 
-1. Haz un fork y crea una rama desde `main`.
+1. Haz un fork y crea una rama desde `develop`. Los pull requests van a `develop`; `main` solo recibe las versiones.
 2. Un PR por cambio, con una descripción de qué cambia y por qué.
 3. Antes de mandarlo:
 
@@ -31,6 +31,8 @@ Requisitos y detalles en el [README](README.md).
    cd ..
    npm run build
    ```
+
+   GitHub pasa lo mismo (salvo clippy) en cada pull request, y no se puede fusionar hasta que el check **Tests** salga en verde.
 
 4. Commits en español con [Conventional Commits](https://www.conventionalcommits.org/es/) y en una sola línea, por ejemplo `fix(descargas): reintenta cuando falta un volumen`.
 

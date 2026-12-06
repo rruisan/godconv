@@ -1,34 +1,56 @@
-# Al subir un tag vX.Y.Z (npm run release -- X.Y.Z): tests, instalador de Windows
-# firmado para el actualizador y Release en GitHub con el instalador y latest.json.
+# Al llegar a main una versión nueva (npm run release -- X.Y.Z abre el PR desde
+# develop): tests, instalador de Windows firmado para el actualizador y Release en
+# GitHub con el instalador y latest.json. Si la versión de package.json ya tiene tag,
+# no se publica nada.
 name: Release
 
 on:
   push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: ¿Hay versión nueva?
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$(jq -r .version package.json)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$tag" --silent 2>/dev/null; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "$tag ya está publicada; no hay nada que hacer." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Publicando $tag." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   windows:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Comprobar que el tag coincide con la versión
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}".TrimStart("v")
-          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($tag -ne $pkg) { throw "El tag v$tag no coincide con package.json ($pkg)." }
 
       - name: Comprobar la clave del actualizador
         shell: pwsh
@@ -71,13 +93,13 @@ jobs:
         id: notes
         shell: bash
         run: |
-          prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          prev=$(git describe --tags --abbrev=0 HEAD 2>/dev/null || true)
           {
             echo 'body<<GODCONV_NOTES'
             if [ -z "$prev" ]; then
               echo '- Primera versión publicada.'
             else
-              git log --no-merges --format='- %s' "$prev..$GITHUB_REF_NAME" | grep -v '^- chore(release):' || true
+              git log --no-merges --format='- %s' "$prev..HEAD" | grep -v '^- chore(release):' || true
             fi
             echo 'GODCONV_NOTES'
           } >> "$GITHUB_OUTPUT"
@@ -89,8 +111,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: GodConv ${{ github.ref_name }}
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: GodConv ${{ needs.version.outputs.tag }}
+          releaseCommitish: ${{ github.sha }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false

@@ -74,13 +74,19 @@ npm run tauri build
 
 El build firma los artefactos del actualizador, así que necesita la clave privada en `TAURI_SIGNING_PRIVATE_KEY` (y su contraseña en `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Para probar sin ella: `npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'`.
 
-## Publicar una versión
+Las imágenes del instalador (`src-tauri/installer/`) salen del logo con `python scripts/installer-art.py` (necesita Pillow); los textos propios del asistente están en `src-tauri/installer/hooks.nsh`.
+
+## Ramas y versiones
+
+- `main` es lo publicado y `develop`, lo que va a salir. Las dos están protegidas: no se pueden borrar ni reescribir, y solo reciben cambios por pull request.
+- Cada cambio va en su rama, sacada de `develop` (`feat/...`, `fix/...`), y entra en `develop` con un pull request.
+- Una versión sale de `develop` hacia `main`:
 
 ```powershell
 npm run release -- 0.2.0
 ```
 
-Sube la versión en `package.json`, `package-lock.json`, `Cargo.toml` y `Cargo.lock`, hace el commit `chore(release): v0.2.0`, crea el tag `v0.2.0` y lo sube. Al llegar el tag, [GitHub Actions](.github/workflows/release.yml) pasa los tests, compila el instalador, lo firma y crea la Release con el instalador, su firma y `latest.json`, que es lo que consulta la app para actualizarse. Las notas de la versión salen de los commits desde la anterior.
+La primera vez crea la rama `release/v0.2.0`, sube la versión en `package.json`, `package-lock.json`, `Cargo.toml` y `Cargo.lock`, y abre el pull request a `develop`. Con ese pull request fusionado, `git pull` en `develop` y el mismo comando otra vez abre el pull request de `develop` a `main`. Al fusionarlo, [GitHub Actions](.github/workflows/release.yml) pasa los tests, compila el instalador, lo firma, crea el tag `v0.2.0` y publica la Release con el instalador, su firma y `latest.json`, que es lo que consulta la app para actualizarse. Las notas de la versión salen de los commits desde la anterior. Lo que llegue a `main` sin cambiar la versión no publica nada.
 
 La versión vive en `package.json`; `tauri.conf.json` la lee de ahí.
 
