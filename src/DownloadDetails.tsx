@@ -25,6 +25,7 @@ import type {
   TorrentFileFilter,
   TorrentSubExtract,
 } from "./types";
+import { IntegritySection } from "./DownloadIntegrity";
 
 export type DetailsTab = "general" | "files" | "tracks";
 
@@ -158,6 +159,7 @@ function GeneralTab({ item, onOpenFolder, onCopy, onInstallOcr }: Props) {
         </div>
       ) : null}
       {isTorrent ? <ExtractMessages item={item} onInstallOcr={onInstallOcr} /> : null}
+      <IntegritySection key={item.id} item={item} />
       <div className="flex flex-col gap-1 border-t border-line pt-3">
         <DetailLine label="Carpeta" value={item.outputDir}>
           <button

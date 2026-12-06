@@ -36,4 +36,6 @@ pub struct JobDone {
     pub ok: bool,
     pub error: Option<String>,
     pub output_path: Option<String>,
+    /// Comprobación del archivo de salida (se decodifica entero y se compara con el original).
+    pub integrity: Option<crate::integrity::IntegrityReport>,
 }

@@ -6,7 +6,10 @@ use tauri::{AppHandle, State};
 
 use crate::app::AppState;
 use crate::downloads::completion::{scan_missing, track_completion};
-use crate::downloads::config::{resolve_output_folder, save_download_dir};
+use crate::downloads::config::{
+    auto_verify_label, parse_auto_verify, resolve_output_folder, save_auto_verify,
+    save_download_dir,
+};
 use crate::downloads::media;
 use crate::downloads::model::{
     DownloadAddRequest, DownloadItem, DownloadSessionInfo, DownloadsSnapshot,
@@ -15,6 +18,9 @@ use crate::downloads::postprocess::extract::{defer_extract_until_complete, kick_
 use crate::downloads::postprocess::ocr_gate::resume_extracts;
 use crate::downloads::postprocess::records::apply_extract;
 use crate::downloads::postprocess::unpack::kick_archive_jobs_if_due;
+use crate::downloads::postprocess::verify::{
+    apply_integrity, cancel_verify, kick_verifications, request_verify,
+};
 use crate::downloads::torrent::add::torrent_add_inner;
 use crate::downloads::torrent::mapping::{map_item, mbps_to_bps};
 use crate::downloads::torrent::queries::fill_torrent_files;
@@ -29,12 +35,13 @@ pub async fn downloads_snapshot(
     state: State<'_, AppState>,
 ) -> Result<DownloadsSnapshot, String> {
     let started = std::time::Instant::now();
-    let (download_dir, error, api) = {
+    let (download_dir, error, api, auto_verify) = {
         let hub = state.downloads.lock().await;
         (
             hub.download_dir.to_string_lossy().into_owned(),
             hub.init_error.clone(),
             hub.api.clone(),
+            auto_verify_label(hub.auto_verify).to_string(),
         )
     };
 
@@ -44,11 +51,19 @@ pub async fn downloads_snapshot(
 
     let Some(api) = api else {
         kick_archive_jobs_if_due(&app, &media_items).await;
+        kick_verifications(&app, &media_items).await;
+        {
+            let hub = state.downloads.lock().await;
+            for item in &mut media_items {
+                apply_integrity(item, &hub);
+            }
+        }
         return Ok(DownloadsSnapshot {
             session: DownloadSessionInfo {
                 ready,
                 error,
                 download_dir,
+                auto_verify,
                 down_speed: media_speed,
                 up_speed: 0,
                 torrent_count: 0,
@@ -93,8 +108,17 @@ pub async fn downloads_snapshot(
     let t_pre = started.elapsed();
     kick_archive_jobs_if_due(&app, &items).await;
     let t_archive = started.elapsed();
+    // Antes que las extracciones: una descarga recién completa debe quedar en cola de
+    // comprobación para que la extracción espere a sus piezas.
+    kick_verifications(&app, &items).await;
     kick_pending_extracts(&app, &items).await;
     let t_extract = started.elapsed();
+    {
+        let hub = state.downloads.lock().await;
+        for item in &mut items {
+            apply_integrity(item, &hub);
+        }
+    }
     let stats = api.api_session_stats();
     // La interfaz pide esto cada segundo: si tarda más, se retrasa lo que ve el usuario.
     let took = started.elapsed();
@@ -116,6 +140,7 @@ pub async fn downloads_snapshot(
             ready,
             error: None,
             download_dir,
+            auto_verify,
             down_speed: mbps_to_bps(stats.download_speed.mbps).saturating_add(media_speed),
             up_speed: mbps_to_bps(stats.upload_speed.mbps),
             torrent_count,
@@ -139,6 +164,23 @@ pub async fn downloads_set_dir(
     let mut hub = state.downloads.lock().await;
     hub.download_dir = path.clone();
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// Nivel de la comprobación al terminar cada descarga: `off`, `quick`, `standard` o `thorough`.
+#[tauri::command]
+pub async fn downloads_set_auto_verify(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    level: String,
+) -> Result<String, String> {
+    let level = parse_auto_verify(&level);
+    save_auto_verify(&app, level)?;
+    state.downloads.lock().await.auto_verify = level;
+    tracing::info!(
+        nivel = auto_verify_label(level),
+        "comprobación automática cambiada"
+    );
+    Ok(auto_verify_label(level).to_string())
 }
 
 #[tauri::command]
@@ -240,4 +282,25 @@ pub async fn downloads_ocr_decline(
     }
     resume_extracts(&app).await;
     Ok(())
+}
+
+/// Comprueba (o vuelve a comprobar) una descarga: piezas del torrent y archivos.
+/// `depth`: `quick`, `standard` o `thorough`.
+#[tauri::command]
+pub async fn downloads_verify(
+    state: State<'_, AppState>,
+    key: String,
+    depth: Option<String>,
+) -> Result<(), String> {
+    let depth = crate::integrity::Depth::parse(depth.as_deref().unwrap_or("standard"));
+    tracing::info!(key = %key, ?depth, "comprobación de integridad pedida");
+    request_verify(&state, key.trim(), depth).await
+}
+
+#[tauri::command]
+pub async fn downloads_verify_cancel(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<(), String> {
+    cancel_verify(&state, key.trim()).await
 }

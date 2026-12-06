@@ -37,6 +37,16 @@ pub struct DownloadHub {
     pub(super) archive_scans: HashMap<String, (String, Instant)>,
     /// Última comprobación de archivos que faltan de cada torrent completo.
     pub(super) missing_scans: HashMap<String, Instant>,
+    /// Comprobaciones de integridad de cada descarga (por `integrity_key`).
+    pub(super) integrity: HashMap<String, crate::downloads::model::DownloadIntegrity>,
+    pub(super) integrity_path: PathBuf,
+    /// Trabajos de comprobación vivos.
+    pub(super) integrity_controls:
+        HashMap<String, crate::downloads::postprocess::verify::VerifyControl>,
+    /// Primera vez con la comprobación: lo ya descargado no se revisa solo (se ofrece).
+    pub(super) integrity_bootstrap: bool,
+    /// Nivel de la comprobación automática al terminar; `None` = solo a mano.
+    pub(super) auto_verify: Option<crate::integrity::Depth>,
 }
 
 impl DownloadHub {
@@ -60,6 +70,11 @@ impl DownloadHub {
             missing_paused: HashSet::new(),
             archive_scans: HashMap::new(),
             missing_scans: HashMap::new(),
+            integrity: HashMap::new(),
+            integrity_path: PathBuf::new(),
+            integrity_controls: HashMap::new(),
+            integrity_bootstrap: false,
+            auto_verify: Some(crate::integrity::Depth::Standard),
         }
     }
 }

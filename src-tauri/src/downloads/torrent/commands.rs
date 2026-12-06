@@ -17,6 +17,7 @@ use crate::downloads::model::{
 use crate::downloads::postprocess::extract::{kick_pending_extracts, stop_extract};
 use crate::downloads::postprocess::records::apply_extract;
 use crate::downloads::postprocess::unpack::kick_archive_jobs;
+use crate::downloads::postprocess::verify::stop_verify;
 use crate::downloads::torrent::add::{
     adopt_selected_files, stage_torrent_add, start_if_needed, torrent_add_inner,
 };
@@ -281,12 +282,14 @@ pub async fn torrent_forget(state: State<'_, AppState>, id: u32) -> Result<(), S
     let api = require_api(&state).await?;
     let hash = info_hash_of(&api, id);
     stop_extract(&state, hash.as_deref()).await;
+    stop_verify(&state, hash.as_deref()).await;
     api.api_torrent_action_forget(torrent_id(id))
         .await
         .map_err(|e| e.to_string())?;
     if let Some(hash) = hash {
         let mut hub = state.downloads.lock().await;
         hub.forget_extract(&hash);
+        hub.forget_integrity(&hash.to_ascii_lowercase());
         hub.missing_paused.remove(&hash);
         if hub.completed.remove(&hash).is_some() {
             hub.save_completed();
@@ -304,6 +307,7 @@ pub async fn torrent_delete(state: State<'_, AppState>, id: u32) -> Result<(), S
         .map(|item| item.output_dir)
         .unwrap_or_default();
     stop_extract(&state, hash.as_deref()).await;
+    stop_verify(&state, hash.as_deref()).await;
     api.api_torrent_action_delete(torrent_id(id))
         .await
         .map_err(|e| e.to_string())?;
@@ -317,6 +321,7 @@ pub async fn torrent_delete(state: State<'_, AppState>, id: u32) -> Result<(), S
                 extracted = rec.extracted_files.clone();
             }
             hub.forget_extract(&hash);
+            hub.forget_integrity(&hash.to_ascii_lowercase());
             hub.missing_paused.remove(&hash);
             if hub.completed.remove(&hash).is_some() {
                 hub.save_completed();

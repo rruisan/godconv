@@ -59,9 +59,11 @@ import {
   IconPlay,
   IconSearch,
   IconTracks,
+  IconShield,
   IconTrash,
   IconX,
 } from "./icons";
+import { integrityBusy } from "./integrity";
 import {
   Dialog,
   DialogFooter,
@@ -76,6 +78,7 @@ import {
   type MenuEntry,
 } from "./ui";
 import type {
+  AutoVerify,
   DownloadAddKind,
   DownloadFile,
   DownloadItem,
@@ -344,6 +347,15 @@ export function DownloadsView({ active }: Props) {
     if (typeof selected !== "string" || !selected) return;
     try {
       await invoke("downloads_set_dir", { dir: selected });
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const setAutoVerify = async (level: AutoVerify) => {
+    try {
+      await invoke("downloads_set_auto_verify", { level });
       await refresh();
     } catch (err) {
       setError(String(err));
@@ -650,6 +662,19 @@ export function DownloadsView({ active }: Props) {
     }
   };
 
+  const verifyItems = async (targets: DownloadItem[]) => {
+    const level = snapshot?.session.autoVerify;
+    const depth = level && level !== "off" ? level : "standard";
+    try {
+      for (const entry of targets) {
+        if (entry.integrity) await invoke("downloads_verify", { key: entry.integrity.key, depth });
+      }
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   const openRowMenu = (event: MouseEvent, item: DownloadItem) => {
     const targets = selectedSet.has(item.id) ? selectedItems : [item];
     const many = targets.length > 1;
@@ -725,6 +750,14 @@ export function DownloadsView({ active }: Props) {
         setDetailsTab("tracks");
       },
     });
+    const verifiable = targets.filter((entry) => entry.integrity && !integrityBusy(entry.integrity));
+    entries.push({
+      kind: "item",
+      label: many ? "Verificar integridad de todas" : "Verificar integridad",
+      icon: <IconShield className="h-3.5 w-3.5" />,
+      disabled: verifiable.length === 0,
+      onSelect: () => void verifyItems(verifiable),
+    });
     entries.push(
       { kind: "separator" },
       {
@@ -793,6 +826,8 @@ export function DownloadsView({ active }: Props) {
         onMedia={setMediaOpts}
         torrent={torrentOpts}
         onTorrent={setTorrentOpts}
+        autoVerify={session?.autoVerify ?? "standard"}
+        onAutoVerify={(level) => void setAutoVerify(level)}
         onBrowseFolder={() => void browseFolder()}
         onBrowseTorrent={() => void browseTorrent()}
         onSubmit={() => void addSource(source)}

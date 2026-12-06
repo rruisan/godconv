@@ -26,6 +26,11 @@ pub async fn media_forget(
     state: tauri::State<'_, AppState>,
     id: u32,
 ) -> Result<(), String> {
+    state
+        .downloads
+        .lock()
+        .await
+        .forget_integrity(&format!("media:{id}|"));
     forget(app, &state, id).await
 }
 
@@ -35,5 +40,10 @@ pub async fn media_delete(
     state: tauri::State<'_, AppState>,
     id: u32,
 ) -> Result<(), String> {
+    state
+        .downloads
+        .lock()
+        .await
+        .forget_integrity(&format!("media:{id}|"));
     delete(app, &state, id).await
 }

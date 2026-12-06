@@ -4,8 +4,10 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { IconConvert, IconFile, IconMusic, IconPlus, IconSubtitles, IconX } from "./icons";
+import { IconConvert, IconFile, IconFolder, IconMusic, IconPlus, IconShield, IconSubtitles, IconX } from "./icons";
+import { DEPTH_OPTIONS, verdictDot, VERDICT_LABEL } from "./integrity";
 import { JobList } from "./JobList";
+import { VerifyPanel, useIntegrityChecks } from "./VerifyPanel";
 import { OcrInstallDialog } from "./OcrInstallDialog";
 import {
   CommandBar,
@@ -24,6 +26,7 @@ import {
   SUB_FORMATS,
   type JobDone,
   type JobProgress,
+  type IntegrityDepth,
   type JobStarted,
   type Mode,
   type OcrPackOffer,
@@ -45,7 +48,9 @@ interface Props {
 }
 
 export function ConvertView({ active }: Props) {
-  const [mode, setMode] = useState<Mode>("audio");
+  const [mode, setMode] = useState<Mode | "verify">("audio");
+  const [depth, setDepth] = useState<IntegrityDepth>("standard");
+  const checks = useIntegrityChecks();
   const [files, setFiles] = useState<ProbeResult[]>([]);
   const [format, setFormat] = useState("mp3");
   const [quality, setQuality] = useState<Quality>("alta");
@@ -59,7 +64,7 @@ export function ConvertView({ active }: Props) {
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
-    setFormat(mode === "audio" ? "mp3" : "srt");
+    if (mode !== "verify") setFormat(mode === "audio" ? "mp3" : "srt");
   }, [mode]);
 
   const addPaths = useCallback(async (paths: string[]) => {
@@ -111,7 +116,14 @@ export function ConvertView({ active }: Props) {
         prev.map((job) => {
           if (job.id !== done.id) return job;
           if (done.ok) {
-            return { ...job, status: "done", percent: 100, error: null, output: done.outputPath ?? job.output };
+            return {
+              ...job,
+              status: "done",
+              percent: 100,
+              error: null,
+              output: done.outputPath ?? job.output,
+              integrity: done.integrity ?? null,
+            };
           }
           const cancelled = done.error === "Cancelado";
           return {
@@ -151,7 +163,12 @@ export function ConvertView({ active }: Props) {
   const browseFiles = async () => {
     const selected = await open({
       multiple: true,
-      title: mode === "audio" ? "Elegir audio o vídeo" : "Elegir subtítulos o vídeo",
+      title:
+        mode === "audio"
+          ? "Elegir audio o vídeo"
+          : mode === "verify"
+            ? "Elegir archivos para verificar"
+            : "Elegir subtítulos o vídeo",
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -174,7 +191,19 @@ export function ConvertView({ active }: Props) {
     [files, mode],
   );
 
+  const verifyFolder = async () => {
+    const selected = await open({ directory: true, title: "Carpeta para verificar" });
+    if (typeof selected === "string" && selected) await checks.start([selected], depth);
+  };
+
   const convert = async () => {
+    if (mode === "verify") {
+      await checks.start(
+        relevant.map((file) => file.path),
+        depth,
+      );
+      return;
+    }
     if (relevant.length === 0) {
       setError("Añade archivos para convertir.");
       return;
@@ -203,6 +232,7 @@ export function ConvertView({ active }: Props) {
   };
 
   const startJobs = async () => {
+    if (mode === "verify") return;
     setBusy(true);
     setError(null);
     try {
@@ -269,11 +299,16 @@ export function ConvertView({ active }: Props) {
 
   const running = jobs.filter((job) => job.status === "queued" || job.status === "running").length;
   const finished = jobs.length - running;
-  const convertDisabled = busy || relevant.length === 0 || !outputDir;
+  const verifying = mode === "verify";
+  const convertDisabled = verifying ? checks.running || relevant.length === 0 : busy || relevant.length === 0 || !outputDir;
   const convertHint =
     relevant.length === 0
-      ? "Añade archivos para convertir."
-      : !outputDir
+      ? verifying
+        ? "Añade archivos para verificar."
+        : "Añade archivos para convertir."
+      : verifying
+        ? `${relevant.length} archivo${relevant.length === 1 ? "" : "s"} · ${DEPTH_OPTIONS.find((o) => o.value === depth)?.title}`
+        : !outputDir
         ? "Elige una carpeta de salida."
         : `${relevant.length} archivo${relevant.length === 1 ? "" : "s"} → ${format.toUpperCase()}`;
 
@@ -301,6 +336,15 @@ export function ConvertView({ active }: Props) {
               </>
             ),
           },
+          {
+            value: "verify",
+            title: "Comprobar que vídeos, audios y subtítulos están sanos",
+            label: (
+              <>
+                <IconShield className="h-4 w-4" /> Verificar
+              </>
+            ),
+          },
         ]}
       />
       <button
@@ -312,7 +356,9 @@ export function ConvertView({ active }: Props) {
         <span className="truncate text-faint">
           {mode === "audio"
             ? "Añade audio o vídeo: arrástralo a la ventana o pulsa para elegir"
-            : "Añade subtítulos o vídeos: arrástralos a la ventana o pulsa para elegir"}
+            : verifying
+              ? "Añade vídeos, audios, subtítulos o carpetas para verificar"
+              : "Añade subtítulos o vídeos: arrástralos a la ventana o pulsa para elegir"}
         </span>
       </button>
       <button
@@ -322,13 +368,38 @@ export function ConvertView({ active }: Props) {
         title={convertHint}
         className={`${buttonClass("primary", "md")} min-w-[112px]`}
       >
-        <IconConvert className="h-4 w-4" />
-        {busy ? "Preparando…" : `Convertir a ${format.toUpperCase()}`}
+        {verifying ? <IconShield className="h-4 w-4" /> : <IconConvert className="h-4 w-4" />}
+        {verifying
+          ? checks.running
+            ? "Verificando…"
+            : "Verificar"
+          : busy
+            ? "Preparando…"
+            : `Convertir a ${format.toUpperCase()}`}
       </button>
     </>
   );
 
-  const meta = (
+  const meta = verifying ? (
+    <span className="flex items-center gap-1.5 pl-1.5">
+      <Select
+        label="Nivel"
+        value={depth}
+        onChange={setDepth}
+        title={DEPTH_OPTIONS.find((option) => option.value === depth)?.title}
+        options={DEPTH_OPTIONS.map(({ value, label }) => ({ value, label }))}
+      />
+      <button
+        type="button"
+        onClick={() => void verifyFolder()}
+        disabled={checks.running}
+        className={buttonClass("ghost")}
+        title="Verificar todos los vídeos, audios y subtítulos de una carpeta"
+      >
+        <IconFolder className="h-3.5 w-3.5" /> Carpeta…
+      </button>
+    </span>
+  ) : (
     <>
       <span className="flex items-center gap-1.5 pl-1.5">
         <Select
@@ -355,6 +426,11 @@ export function ConvertView({ active }: Props) {
       {error ? (
         <MessageBar tone="error" onDismiss={() => setError(null)}>
           {error}
+        </MessageBar>
+      ) : null}
+      {checks.error ? (
+        <MessageBar tone="error" onDismiss={checks.clearError}>
+          {checks.error}
         </MessageBar>
       ) : null}
 
@@ -392,7 +468,9 @@ export function ConvertView({ active }: Props) {
               >
                 {mode === "audio"
                   ? "MP3, WAV, FLAC, M4A, MKV… Se convierte el audio de cada archivo."
-                  : "SRT, VTT, ASS, LRC, SUP/PGS… Los subtítulos de imagen (PGS) se pasan a texto con OCR."}
+                  : verifying
+                    ? "MKV, MP4, AVI, MP3, FLAC, SRT, ASS, SUP… Se comprueba cada archivo de principio a fin."
+                    : "SRT, VTT, ASS, LRC, SUP/PGS… Los subtítulos de imagen (PGS) se pasan a texto con OCR."}
               </EmptyState>
             ) : (
               <ul>
@@ -401,6 +479,15 @@ export function ConvertView({ active }: Props) {
                     key={file.path}
                     className="group flex items-center gap-3 border-b border-line/60 py-2 pl-4 pr-2 hover:bg-hover"
                   >
+                    {verifying ? (
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${verdictDot(checks.verdictOf(file.path))}`}
+                        title={(() => {
+                          const verdict = checks.verdictOf(file.path);
+                          return verdict ? VERDICT_LABEL[verdict] : "Sin verificar";
+                        })()}
+                      />
+                    ) : null}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs text-ink" title={file.path}>
                         {file.name}
@@ -428,20 +515,35 @@ export function ConvertView({ active }: Props) {
         </section>
 
         <section className="flex w-[44%] min-w-[300px] flex-col border-l border-line">
-          <PaneHeader title="Conversiones" count={jobs.length}>
-            {finished > 0 ? (
-              <button
-                type="button"
-                onClick={() =>
-                  setJobs((prev) => prev.filter((job) => job.status === "queued" || job.status === "running"))
-                }
-                className={buttonClass("ghost")}
-              >
-                Limpiar terminadas
-              </button>
-            ) : null}
-          </PaneHeader>
-          <JobList jobs={jobs} onCancel={(id) => void cancel(id)} onReveal={(job) => void reveal(job)} />
+          {verifying ? (
+            <>
+              <PaneHeader title="Verificación" count={checks.reports.length}>
+                {checks.reports.length > 0 && !checks.running ? (
+                  <button type="button" onClick={checks.clear} className={buttonClass("ghost")}>
+                    Limpiar
+                  </button>
+                ) : null}
+              </PaneHeader>
+              <VerifyPanel checks={checks} />
+            </>
+          ) : (
+            <>
+              <PaneHeader title="Conversiones" count={jobs.length}>
+                {finished > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setJobs((prev) => prev.filter((job) => job.status === "queued" || job.status === "running"))
+                    }
+                    className={buttonClass("ghost")}
+                  >
+                    Limpiar terminadas
+                  </button>
+                ) : null}
+              </PaneHeader>
+              <JobList jobs={jobs} onCancel={(id) => void cancel(id)} onReveal={(job) => void reveal(job)} />
+            </>
+          )}
         </section>
 
         {dragging ? (

@@ -290,6 +290,7 @@ mod tests {
             extract_notes: Vec::new(),
             extract_ocr_offer: Vec::new(),
             extract_ocr_suggest: Vec::new(),
+            integrity: None,
         };
         assert!(!super::download_fully_complete(&item));
         item.status = "seeding".into();

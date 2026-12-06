@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { IconConvert } from "./icons";
+import { VERDICT_LABEL, verdictTone } from "./integrity";
 import { EmptyState, buttonClass } from "./ui";
 import type { UiJob } from "./types";
 
@@ -54,7 +55,7 @@ function liveEncoded(job: UiJob, now: number) {
 function statusLabel(job: UiJob) {
   if (job.status === "error") return "Error";
   if (job.status === "cancelled") return "Cancelado";
-  if (job.status === "done") return "Listo";
+  if (job.status === "done") return job.integrity?.verdict === "ok" ? "Verificado" : "Listo";
   if (job.status === "queued") return "En cola";
   return null;
 }
@@ -144,6 +145,14 @@ export function JobList({ jobs, onCancel, onReveal }: Props) {
             {detail ? (
               <p className="mr-2 mt-1 truncate text-[11px] tabular-nums text-faint" title={detail}>
                 {detail}
+              </p>
+            ) : null}
+            {job.status === "done" && job.integrity && job.integrity.verdict !== "ok" ? (
+              <p
+                className={`mr-2 mt-1 line-clamp-2 text-[11px] ${verdictTone(job.integrity.verdict)}`}
+                title={job.integrity.issues.map((issue) => issue.detail).join("\n")}
+              >
+                {VERDICT_LABEL[job.integrity.verdict]}: {job.integrity.summary}
               </p>
             ) : null}
             {job.error && job.status === "error" ? (

@@ -24,6 +24,7 @@ import {
 } from "./downloadItems";
 import { formatBytes, formatEta, formatSpeed } from "./format";
 import { IconGlobe, IconMagnet } from "./icons";
+import { integrityBusy, integrityStatusText, isBadVerdict, verdictTone } from "./integrity";
 import { usePersistentState, type MenuEntry } from "./ui";
 import type { DownloadItem } from "./types";
 
@@ -44,6 +45,7 @@ export type ColumnId =
   | "files"
   | "format"
   | "tracks"
+  | "integrity"
   | "folder";
 
 type SortValue = number | string | null;
@@ -79,6 +81,14 @@ const COLUMNS: ColumnDef[] = [
         <span className="truncate text-ink" title={item.name}>
           {item.name}
         </span>
+        {item.integrity?.status === "done" && isBadVerdict(item.integrity.verdict) ? (
+          <span
+            className="shrink-0 rounded bg-danger/15 px-1 text-[10px] font-medium text-danger"
+            title={item.integrity.summary ?? undefined}
+          >
+            Dañado
+          </span>
+        ) : null}
       </span>
     ),
   },
@@ -288,6 +298,31 @@ const COLUMNS: ColumnDef[] = [
     },
   },
   {
+    id: "integrity",
+    label: "Integridad",
+    menuLabel: "Integridad de los archivos",
+    width: 170,
+    sort: (item) => integrityStatusText(item.integrity),
+    render: (item) => {
+      const integrity = item.integrity;
+      const text = integrityStatusText(integrity);
+      if (!integrity || !text) return dim;
+      const tone =
+        integrity.status === "done"
+          ? verdictTone(integrity.verdict)
+          : integrity.status === "error"
+            ? "text-danger"
+            : integrityBusy(integrity)
+              ? "text-ink"
+              : "text-faint";
+      return (
+        <span className={`block truncate ${tone}`} title={integrity.summary ?? integrity.error ?? text}>
+          {text}
+        </span>
+      );
+    },
+  },
+  {
     id: "folder",
     label: "Carpeta",
     width: 200,
@@ -301,7 +336,7 @@ const COLUMNS: ColumnDef[] = [
 ];
 
 const COLUMN_MAP = new Map(COLUMNS.map((col) => [col.id, col]));
-const DEFAULT_VISIBLE: ColumnId[] = ["name", "status", "progress", "size", "down", "up", "eta", "peers"];
+const DEFAULT_VISIBLE: ColumnId[] = ["name", "status", "progress", "size", "down", "up", "eta", "peers", "integrity"];
 const ABSOLUTE_MIN = 56;
 const ABSOLUTE_MAX = 720;
 const COLUMN_LIMITS: Partial<Record<ColumnId, { min?: number; max?: number }>> = {
@@ -310,6 +345,7 @@ const COLUMN_LIMITS: Partial<Record<ColumnId, { min?: number; max?: number }>> =
   progress: { min: 108 },
   format: { min: 96 },
   tracks: { min: 96 },
+  integrity: { min: 96 },
   folder: { min: 120, max: 960 },
 };
 

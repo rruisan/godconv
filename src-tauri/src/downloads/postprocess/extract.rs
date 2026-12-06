@@ -55,6 +55,7 @@ pub(crate) async fn kick_pending_extracts(app: &AppHandle, items: &[DownloadItem
             items
                 .iter()
                 .filter(|item| item.kind == "torrent" && download_fully_complete(item))
+                .filter(|item| !hub.verify_blocks_extract(&item.info_hash))
                 .filter(|item| {
                     hub.extracts.get(&item.info_hash).is_some_and(|rec| {
                         rec.status == "pending"
@@ -73,6 +74,9 @@ pub(crate) async fn kick_pending_extracts(app: &AppHandle, items: &[DownloadItem
                     && (hub.unpacking.contains(&path.to_string_lossy().into_owned())
                         || (!hub.was_unpacked(path) && !scan.has_video))
             });
+            if hub.verify_blocks_extract(&item.info_hash) {
+                continue;
+            }
             let Some(rec) = hub.extracts.get_mut(&item.info_hash) else {
                 continue;
             };
@@ -106,7 +110,7 @@ pub(crate) async fn kick_pending_extracts(app: &AppHandle, items: &[DownloadItem
 }
 
 /// Dos extracciones a la vez como máximo: el OCR usa todos los núcleos. Dentro de cada una,
-/// las lecturas del vídeo se turnan por disco y CPU (ver `tracks::throttle`).
+/// las lecturas del vídeo se turnan por disco y CPU (ver `infra::throttle`).
 static EXTRACT_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 async fn run_extract_job(

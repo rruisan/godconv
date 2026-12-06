@@ -216,3 +216,7 @@ export function IconTracks({ className = "h-4 w-4" }: IconProps) {
 export function IconPanel({ className = "h-4 w-4" }: IconProps) {
   return <Stroke className={className} d="M4 5h16v14H4V5Zm0 9h16" />;
 }
+
+export function IconShield({ className = "h-4 w-4" }: IconProps) {
+  return <Stroke className={className} d="M12 3.5 5 6v5.5c0 4.2 2.9 7.7 7 9 4.1-1.3 7-4.8 7-9V6l-7-2.5Zm-3 8.7 2.2 2.2L15.5 10" />;
+}

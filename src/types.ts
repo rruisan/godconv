@@ -33,6 +33,8 @@ export interface JobDone {
   ok: boolean;
   error: string | null;
   outputPath: string | null;
+  /** Verificación del archivo resultante. */
+  integrity?: IntegrityReport | null;
 }
 
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
@@ -52,6 +54,7 @@ export interface UiJob {
   startedAt: number | null;
   error: string | null;
   stage: string | null;
+  integrity?: IntegrityReport | null;
 }
 
 export const AUDIO_FORMATS = [
@@ -203,6 +206,62 @@ export interface DownloadItem {
   extractOcrOffer?: OcrPackOffer[];
   /** Paquetes que habrían dado texto exacto en la última extracción. */
   extractOcrSuggest?: OcrPackOffer[];
+  integrity?: DownloadIntegrity | null;
+}
+
+/** Del mejor al peor. */
+export type Verdict = "ok" | "warning" | "damaged" | "unreadable";
+export type IntegrityDepth = "quick" | "standard" | "thorough";
+
+export interface IntegrityIssue {
+  kind: string;
+  severity: Verdict;
+  stream: string | null;
+  atSecs: number | null;
+  endSecs: number | null;
+  count: number;
+  detail: string;
+}
+
+export interface IntegrityReport {
+  path: string;
+  name: string;
+  kind: "video" | "audio" | "subtitle" | "other";
+  verdict: Verdict;
+  depth: IntegrityDepth;
+  durationSecs: number | null;
+  size: number;
+  issues: IntegrityIssue[];
+  summary: string;
+  checkedAt: number;
+  elapsedMs: number;
+}
+
+export interface PieceSummary {
+  checked: number;
+  bad: number;
+  unverifiable: number;
+  /** Archivo y número de piezas malas. */
+  badFiles: [string, number][];
+}
+
+export interface DownloadIntegrity {
+  key: string;
+  status: "idle" | "pending" | "checking" | "repairing" | "done" | "error" | string;
+  depth: IntegrityDepth;
+  verdict: Verdict | null;
+  summary: string | null;
+  phase?: "pieces" | "media" | string | null;
+  stage?: string | null;
+  percent?: number | null;
+  current?: number | null;
+  total?: number | null;
+  pieces: PieceSummary | null;
+  repairs: number;
+  files: IntegrityReport[];
+  checkedAt: number | null;
+  error: string | null;
+  force: boolean;
 }
 
 export interface OcrPackOffer {
@@ -231,10 +290,14 @@ export interface OcrInstallStatus {
   rebootPending: boolean;
 }
 
+export type AutoVerify = "off" | IntegrityDepth;
+
 export interface DownloadSessionInfo {
   ready: boolean;
   error: string | null;
   downloadDir: string;
+  /** Nivel de la verificación al terminar cada descarga. */
+  autoVerify?: AutoVerify;
   downSpeed: number;
   upSpeed: number;
   torrentCount: number;

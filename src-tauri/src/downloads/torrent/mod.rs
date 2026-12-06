@@ -13,3 +13,6 @@ mod selective_storage;
 pub(super) mod session;
 pub(super) mod source;
 pub(super) mod stream;
+pub(super) mod verify;
+
+pub(super) use selective_storage::SPILL_DIR as SPILL_MARKER;

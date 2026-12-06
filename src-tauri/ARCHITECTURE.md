@@ -11,18 +11,21 @@ src/
 ├── app/                 Raíz de composición: plugins, `AppState`, arranque y registro de comandos.
 │
 ├── shared/              Utilidades puras, sin Tauri ni procesos (rutas seguras, nombres…).
-├── infra/               Binarios externos (sidecars, ffmpeg/ffprobe/yt-dlp) y disco físico de una ruta.
+├── infra/               Binarios externos (sidecars, ffmpeg/ffprobe/yt-dlp), disco físico de una ruta y turnos de disco/CPU (`throttle`).
 ├── formats/             Formatos de salida: argumentos de audio y lectura/escritura de subtítulos.
 ├── probe/               ffprobe: tipo de archivo, duración y pistas.
 ├── ocr/                 OCR de subtítulos PGS con Windows y sus paquetes de idioma (`ocr/packs`).
 ├── archives/            Descompresión segura (zip, tar.*, 7z, RAR…), un archivo por formato.
-├── tracks/              Extracción de pistas de audio/subtítulos de vídeos.
+├── tracks/              Extracción de pistas de audio/subtítulos de vídeos (cada pista se verifica al extraerla).
+├── integrity/           Integridad de archivos: marcas de tiempo de cada paquete, decodificación, subtítulos,
+│                        SHA-1 de piezas de torrent, caché de resultados y verificación manual (comandos).
 ├── transcribe/          Voz a subtítulos en local (whisper.cpp, GPU CUDA) y separación de hablantes (sherpa-onnx, CPU): instalación bajo demanda y ejecución.
 ├── convert/             Pestaña de conversión: cola de trabajos locales y su progreso.
 └── downloads/           Pestaña de descargas.
     ├── torrent/         librqbit: sesión, alta con vista previa, consultas, disposición en disco.
     ├── media/           yt-dlp: trabajos, persistencia, argumentos, lectura de su salida y subtítulos por IA.
-    └── postprocess/     Al terminar una descarga: descomprimir y extraer pistas (y esperar al OCR).
+    └── postprocess/     Al terminar una descarga: verificar (piezas + archivos, reparación automática),
+                         descomprimir y extraer pistas (y esperar al OCR).
 ```
 
 ## Dependencias entre capas
@@ -32,7 +35,7 @@ Un módulo importa de su misma fila o de las de abajo, nunca de las de arriba.
 ```
 app
  └─ convert, downloads                    (dominios con comandos y estado)
-     └─ tracks, archives, ocr, probe, transcribe  (capacidades reutilizables)
+     └─ tracks, archives, ocr, probe, transcribe, integrity  (capacidades reutilizables)
          └─ formats, infra                (formatos y binarios externos)
              └─ shared                    (utilidades puras)
 ```
@@ -41,6 +44,8 @@ Excepciones conocidas:
 
 - Los comandos de `convert` y `downloads` reciben `crate::app::AppState`, que es donde
   Tauri guarda el estado de cada dominio.
+- `tracks` usa `integrity` para verificar cada pista extraída (ambas son capacidades;
+  `integrity` no depende de `tracks`).
 - Al terminar de instalar paquetes OCR, `ocr::packs` avisa a
   `downloads::after_ocr_install` para reanudar las extracciones en espera.
 

@@ -5,3 +5,4 @@ pub mod disk;
 pub mod ffmpeg;
 pub mod log;
 pub mod sidecar;
+pub mod throttle;

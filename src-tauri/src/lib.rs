@@ -7,6 +7,7 @@ mod convert;
 mod downloads;
 mod formats;
 mod infra;
+mod integrity;
 mod ocr;
 mod probe;
 mod shared;

@@ -18,6 +18,8 @@ pub(super) struct Notes {
     pub(super) no_audio: usize,
     /// Vídeos con pistas ya extraídas en una tanda anterior que se reaprovecharon.
     pub(super) reused: usize,
+    /// Pistas extraídas que no pasaron la verificación de integridad.
+    pub(super) integrity: Vec<String>,
 }
 
 impl Notes {
@@ -44,6 +46,7 @@ impl Notes {
             ));
         }
         out.extend(self.ocr_failed);
+        out.extend(self.integrity);
         if self.vobsub > 0 {
             out.push(format!(
                 "{} subtítulos VobSub/DVB guardados como .mks: de ese formato de imagen no se saca texto.",

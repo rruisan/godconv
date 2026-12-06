@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 use crate::infra::ffmpeg::run_ffmpeg_watch;
+use crate::infra::throttle::take_turn;
 use crate::ocr;
 use crate::probe::{is_video_path, probe_tracks, TrackInfo};
 use crate::tracks::codecs::input_args;
@@ -15,7 +16,7 @@ use crate::tracks::job::{finish_job, plan_job, Step, TrackJob};
 use crate::tracks::naming::{track_label, unique_track_path_in};
 use crate::tracks::notes::Notes;
 use crate::tracks::plan::ExtractPlan;
-use crate::tracks::throttle::take_turn;
+use crate::tracks::verify::verify_track;
 
 pub(super) const CANCELLED: &str = "Cancelado";
 
@@ -103,7 +104,7 @@ pub async fn extract_tracks_from_videos(
 }
 
 pub(super) struct VideoCtx<'a> {
-    app: &'a AppHandle,
+    pub(super) app: &'a AppHandle,
     video: &'a Path,
     pub(super) plan: &'a ExtractPlan,
     pub(super) ctl: &'a ExtractControl,
@@ -205,7 +206,15 @@ async fn extract_one(
             ocr_index += 1;
         }
         match finish_job(ctx, job, duration_ms, used, notes, (ocr_index, ocr_total)).await {
-            Ok(Some(path)) => files.push(path.to_string_lossy().into_owned()),
+            Ok(Some(path)) => {
+                match verify_track(ctx, &job.track, &path, duration_ms, notes).await {
+                    Err(err) if err == CANCELLED => {
+                        cleanup(&jobs);
+                        return Err(CANCELLED.into());
+                    }
+                    _ => files.push(path.to_string_lossy().into_owned()),
+                }
+            }
             Ok(None) => {}
             Err(err) if err == CANCELLED => {
                 cleanup(&jobs);

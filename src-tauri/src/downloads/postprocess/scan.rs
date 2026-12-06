@@ -164,6 +164,7 @@ mod tests {
             extract_notes: Vec::new(),
             extract_ocr_offer: Vec::new(),
             extract_ocr_suggest: Vec::new(),
+            integrity: None,
         }
     }
 

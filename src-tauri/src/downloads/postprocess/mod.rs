@@ -6,3 +6,4 @@ pub(super) mod ocr_gate;
 pub(super) mod records;
 mod scan;
 pub(super) mod unpack;
+pub(crate) mod verify;

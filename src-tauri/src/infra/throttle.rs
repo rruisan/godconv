@@ -23,7 +23,7 @@ static CPU: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(
 
 /// Núcleos físicos menos uno (la mitad de los hilos lógicos, por el SMT): deja
 /// siempre un núcleo libre para la interfaz, la descarga y el resto del sistema.
-fn cpu_budget() -> usize {
+pub(crate) fn cpu_budget() -> usize {
     let logical = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4);
@@ -31,14 +31,14 @@ fn cpu_budget() -> usize {
 }
 
 /// Turno concedido; se suelta al soltar el valor.
-pub(super) struct Turn {
+pub(crate) struct Turn {
     _disk: OwnedSemaphorePermit,
     _cpu: Option<OwnedSemaphorePermit>,
 }
 
 /// Espera turno para leer `video` con `encoders` pistas recodificándose.
 /// `None` si se cancela mientras espera.
-pub(super) async fn take_turn(
+pub(crate) async fn take_turn(
     video: &Path,
     encoders: usize,
     cancelled: &AtomicBool,

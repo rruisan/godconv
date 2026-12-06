@@ -153,5 +153,6 @@ pub(crate) fn map_item(details: TorrentDetailsResponse) -> DownloadItem {
         extract_notes: Vec::new(),
         extract_ocr_offer: Vec::new(),
         extract_ocr_suggest: Vec::new(),
+        integrity: None,
     }
 }

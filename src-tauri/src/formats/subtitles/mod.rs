@@ -38,7 +38,7 @@ pub fn parse_bytes(bytes: &[u8], ext: &str) -> Result<Vec<Cue>, String> {
     parse_text(&text, ext)
 }
 
-fn decode_text(bytes: &[u8]) -> String {
+pub fn decode_text(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(&bytes[3..]).into_owned();
     }

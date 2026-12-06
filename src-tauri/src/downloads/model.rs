@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::integrity::{Depth, IntegrityReport, Verdict};
 use crate::ocr::packs::OcrPackOffer;
 use crate::tracks;
 
@@ -242,6 +243,55 @@ pub struct DownloadItem {
     pub extract_ocr_offer: Vec<OcrPackOffer>,
     #[serde(default)]
     pub extract_ocr_suggest: Vec<OcrPackOffer>,
+    /// Comprobación de integridad de lo descargado (piezas del torrent y archivos).
+    pub integrity: Option<DownloadIntegrity>,
+}
+
+/// Resultado de volver a leer todas las piezas del torrent.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PieceSummary {
+    pub checked: u32,
+    pub bad: u32,
+    pub unverifiable: u32,
+    #[serde(default)]
+    pub bad_files: Vec<(String, u32)>,
+}
+
+/// Estado de la comprobación de integridad de una descarga.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadIntegrity {
+    pub key: String,
+    /// `idle` (sin pedir), `pending`, `checking`, `repairing`, `done` o `error`.
+    pub status: String,
+    #[serde(default)]
+    pub depth: Depth,
+    pub verdict: Option<Verdict>,
+    pub summary: Option<String>,
+    /// `pieces` o `media` mientras comprueba.
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub stage: Option<String>,
+    #[serde(default)]
+    pub percent: Option<u32>,
+    /// Archivo en curso y total.
+    #[serde(default)]
+    pub current: Option<u32>,
+    #[serde(default)]
+    pub total: Option<u32>,
+    pub pieces: Option<PieceSummary>,
+    /// Reparaciones ya hechas (se vuelven a bajar las piezas malas).
+    #[serde(default)]
+    pub repairs: u32,
+    #[serde(default)]
+    pub files: Vec<IntegrityReport>,
+    pub checked_at: Option<u64>,
+    pub error: Option<String>,
+    /// Pedida a mano: no se usa la caché.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -250,6 +300,8 @@ pub struct DownloadSessionInfo {
     pub ready: bool,
     pub error: Option<String>,
     pub download_dir: String,
+    /// Nivel de la comprobación automática (`off`, `quick`, `standard`, `thorough`).
+    pub auto_verify: String,
     pub down_speed: u64,
     pub up_speed: u64,
     pub torrent_count: u32,

@@ -34,6 +34,7 @@ base64 = "0.22.1"
 tokio = { version = "1.53.1", default-features = false, features = ["sync", "fs", "time", "rt-multi-thread", "macros"] }
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 tar = "0.4.44"
+crypto-hash = "0.3.4"
 flate2 = "1.1.2"
 bzip2 = "0.5.2"
 lzma-rs = "0.3.0"

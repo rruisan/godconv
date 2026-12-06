@@ -51,8 +51,11 @@ import {
   fieldClass,
   selectClass,
 } from "./ui";
+import { DEPTH_OPTIONS } from "./integrity";
 import type {
+  AutoVerify,
   DownloadAddKind,
+  IntegrityDepth,
   MediaDownloadOptions,
   MediaSubtitles,
   Quality,
@@ -73,6 +76,8 @@ interface Props {
   onMedia: (next: MediaDownloadOptions) => void;
   torrent: TorrentDownloadOptions;
   onTorrent: (next: TorrentDownloadOptions) => void;
+  autoVerify: AutoVerify;
+  onAutoVerify: (next: AutoVerify) => void;
   onBrowseFolder: () => void;
   onBrowseTorrent: () => void;
   onSubmit: () => void;
@@ -114,6 +119,8 @@ export function DownloadsComposer({
   onMedia,
   torrent,
   onTorrent,
+  autoVerify,
+  onAutoVerify,
   onBrowseFolder,
   onBrowseTorrent,
   onSubmit,
@@ -261,9 +268,14 @@ export function DownloadsComposer({
     <div className="border-t border-line">
       <div className="max-h-[min(50vh,420px)] overflow-y-auto px-4 py-4">
         {isMedia ? (
-          <MediaOptionsPanel media={media} onMedia={onMedia} />
+          <MediaOptionsPanel media={media} onMedia={onMedia} autoVerify={autoVerify} onAutoVerify={onAutoVerify} />
         ) : (
-          <TorrentOptionsPanel torrent={torrent} onTorrent={onTorrent} />
+          <TorrentOptionsPanel
+            torrent={torrent}
+            onTorrent={onTorrent}
+            autoVerify={autoVerify}
+            onAutoVerify={onAutoVerify}
+          />
         )}
       </div>
       <div className="flex items-center gap-3 px-4 pb-3">
@@ -301,13 +313,58 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   );
 }
 
+interface AutoVerifyProps {
+  autoVerify: AutoVerify;
+  onAutoVerify: (next: AutoVerify) => void;
+}
+
+const AUTO_VERIFY_HINT: Record<IntegrityDepth, string> = {
+  quick: "Revisa las marcas de tiempo de todo el archivo y decodifica muestras: unos segundos por archivo.",
+  standard: "Decodifica el vídeo y el audio enteros: uno o dos minutos por episodio.",
+  thorough: "Decodifica cada fotograma y comprueba los CRC del audio: lo más lento.",
+};
+
+/** Comprobación al terminar cada descarga. Es un ajuste general: vale para torrents y webs. */
+function AutoVerifySection({ autoVerify, onAutoVerify, torrent }: AutoVerifyProps & { torrent: boolean }) {
+  const lastLevel = useRef<IntegrityDepth>(autoVerify === "off" ? "standard" : autoVerify);
+  if (autoVerify !== "off") lastLevel.current = autoVerify;
+  return (
+    <OptionSection
+      title="Verificar"
+      enabled={autoVerify !== "off"}
+      onToggle={(on) => onAutoVerify(on ? lastLevel.current : "off")}
+      off={
+        torrent
+          ? "Al terminar, comprueba que cada pieza coincide con el torrent (y repara las que no) y que los vídeos se reproducen enteros."
+          : "Al terminar, comprueba que cada vídeo y audio se reproduce entero, sin saltos, trozos repetidos ni cortes."
+      }
+    >
+      {autoVerify !== "off" ? (
+        <Field label="Nivel">
+          <Segmented
+            value={autoVerify}
+            onChange={onAutoVerify}
+            options={DEPTH_OPTIONS.map(({ value, label, title }) => ({ value, label, title }))}
+          />
+          <p className="mt-1.5 text-[11px] leading-snug text-faint">
+            {torrent ? "Comprueba todas las piezas del torrent. " : ""}
+            {AUTO_VERIFY_HINT[autoVerify]}
+          </p>
+        </Field>
+      ) : null}
+    </OptionSection>
+  );
+}
+
 function MediaOptionsPanel({
   media,
   onMedia,
+  autoVerify,
+  onAutoVerify,
 }: {
   media: MediaDownloadOptions;
   onMedia: (next: MediaDownloadOptions) => void;
-}) {
+} & AutoVerifyProps) {
   const lastSubMode = useRef<MediaSubtitles>(media.subtitles === "none" ? "embed" : media.subtitles);
   if (media.subtitles !== "none") lastSubMode.current = media.subtitles;
   const langs = parseSubLangs(media.subLangs);
@@ -325,7 +382,7 @@ function MediaOptionsPanel({
   const restoreSubs = !isVideo && lastSubMode.current === "embed" ? "srt" : lastSubMode.current;
 
   return (
-    <div className="grid gap-x-10 gap-y-6 @3xl:grid-cols-3">
+    <div className="grid gap-x-10 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-4">
       {isVideo ? (
         <OptionSection title="Vídeo">
           <Field label="Calidad máxima">
@@ -536,6 +593,8 @@ function MediaOptionsPanel({
           hint="SponsorBlock · YouTube"
         />
       </OptionSection>
+
+      <AutoVerifySection autoVerify={autoVerify} onAutoVerify={onAutoVerify} torrent={false} />
     </div>
   );
 }
@@ -571,17 +630,19 @@ function LangChip({
 function TorrentOptionsPanel({
   torrent,
   onTorrent,
+  autoVerify,
+  onAutoVerify,
 }: {
   torrent: TorrentDownloadOptions;
   onTorrent: (next: TorrentDownloadOptions) => void;
-}) {
+} & AutoVerifyProps) {
   const lastAudio = useRef<TorrentAudioExtract>(torrent.extractAudio === "none" ? "original" : torrent.extractAudio);
   const lastSubs = useRef<TorrentSubExtract>(torrent.extractSubtitles === "none" ? "srt" : torrent.extractSubtitles);
   if (torrent.extractAudio !== "none") lastAudio.current = torrent.extractAudio;
   if (torrent.extractSubtitles !== "none") lastSubs.current = torrent.extractSubtitles;
 
   return (
-    <div className="grid gap-x-10 gap-y-6 @xl:grid-cols-2 @4xl:grid-cols-4">
+    <div className="grid gap-x-10 gap-y-6 @xl:grid-cols-2 @4xl:grid-cols-3 @6xl:grid-cols-5">
       <OptionSection title="Archivos">
         <Field label="Marcar al abrir">
           <Segmented
@@ -688,6 +749,8 @@ function TorrentOptionsPanel({
         </label>
         <p className="text-[11px] text-faint">También marca los subtítulos sueltos que traiga el torrent.</p>
       </OptionSection>
+
+      <AutoVerifySection autoVerify={autoVerify} onAutoVerify={onAutoVerify} torrent />
     </div>
   );
 }

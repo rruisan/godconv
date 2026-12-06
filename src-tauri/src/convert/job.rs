@@ -40,12 +40,14 @@ pub async fn run_job(
             ok: false,
             error: Some("Cancelado".into()),
             output_path: None,
+            integrity: None,
         };
     }
 
     emit_job_progress(&app, &id, 1.0, 0, 0, Some("Preparando…"));
 
     let probe = probe_path(&app, &input).await;
+    let cancel_flag = cancelled.clone();
     let result = if mode == "audio" {
         convert_audio(
             &app, &id, &input, &output, &format, &quality, &probe, cancelled, child,
@@ -59,12 +61,17 @@ pub async fn run_job(
     };
 
     match result {
-        Ok(()) => JobDone {
-            id,
-            ok: true,
-            error: None,
-            output_path: Some(output.to_string_lossy().into()),
-        },
+        Ok(()) => {
+            emit_job_progress(&app, &id, 99.0, 0, 0, Some("Verificando el resultado…"));
+            let integrity = verify_output(&app, &output, &probe, &cancel_flag).await;
+            JobDone {
+                id,
+                ok: true,
+                error: None,
+                output_path: Some(output.to_string_lossy().into()),
+                integrity,
+            }
+        }
         Err(error) => {
             let _ = std::fs::remove_file(tmp_path(&output));
             JobDone {
@@ -72,6 +79,7 @@ pub async fn run_job(
                 ok: false,
                 error: Some(error),
                 output_path: None,
+                integrity: None,
             }
         }
     }
@@ -83,4 +91,36 @@ pub fn started_job(id: String, input: String, output: std::path::PathBuf) -> Job
         input,
         output: output.to_string_lossy().into(),
     }
+}
+
+/// Decodifica entera la salida y la compara con la duración del original. No falla:
+/// si no se puede comprobar, no hay informe.
+async fn verify_output(
+    app: &AppHandle,
+    output: &std::path::Path,
+    probe: &crate::probe::ProbeResult,
+    cancelled: &AtomicBool,
+) -> Option<crate::integrity::IntegrityReport> {
+    use crate::integrity::{check_file, compare_duration, CheckOptions, Depth, FileKind};
+    let expected = probe
+        .duration_ms
+        .filter(|d| *d > 0)
+        .map(|d| d as f64 / 1000.0);
+    let is_sub = crate::integrity::kind_of_path(output) == FileKind::Subtitle;
+    let opts = CheckOptions {
+        depth: Depth::Standard,
+        expected_duration: if is_sub { expected } else { None },
+        force: true,
+        ..Default::default()
+    };
+    let mut report = check_file(app, output, &opts, cancelled, &|_, _| {})
+        .await
+        .ok()?;
+    if !is_sub {
+        compare_duration(&mut report, expected);
+    }
+    if report.verdict >= crate::integrity::Verdict::Warning {
+        tracing::warn!(file = %report.path, verdict = ?report.verdict, "salida de conversión: {}", report.summary);
+    }
+    Some(report)
 }

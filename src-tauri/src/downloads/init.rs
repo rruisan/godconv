@@ -1,7 +1,8 @@
 use crate::app::AppState;
 use crate::downloads::completion::{load_completed, missing_names, save_completed};
 use crate::downloads::config::{
-    app_data_dir, load_download_dir, persist_folder, COMPLETE_FILE, EXTRACT_FILE, UNPACKED_FILE,
+    app_data_dir, load_auto_verify, load_download_dir, persist_folder, COMPLETE_FILE, EXTRACT_FILE,
+    INTEGRITY_FILE, UNPACKED_FILE,
 };
 use crate::downloads::torrent::layout::hide_loaded_torrents;
 use crate::downloads::torrent::session::start_bt_session;
@@ -14,7 +15,9 @@ pub async fn initialize(app: AppHandle) {
     let persist_dir = persist_folder(&app);
     let extract_path = app_data_dir(&app).join(EXTRACT_FILE);
     let unpacked_path = app_data_dir(&app).join(UNPACKED_FILE);
+    let integrity_path = app_data_dir(&app).join(INTEGRITY_FILE);
     let state = app.state::<AppState>();
+    state.downloads.lock().await.auto_verify = load_auto_verify(&app);
     if let Err(err) = std::fs::create_dir_all(&download_dir) {
         let mut hub = state.downloads.lock().await;
         hub.download_dir = download_dir;
@@ -22,6 +25,7 @@ pub async fn initialize(app: AppHandle) {
         hub.unpacked_path = unpacked_path.clone();
         hub.load_extracts();
         hub.load_unpacked();
+        hub.load_integrity(integrity_path.clone());
         hub.init_error = Some(format!("No se pudo crear la carpeta de descargas: {err}"));
         return;
     }
@@ -32,6 +36,7 @@ pub async fn initialize(app: AppHandle) {
         hub.unpacked_path = unpacked_path.clone();
         hub.load_extracts();
         hub.load_unpacked();
+        hub.load_integrity(integrity_path.clone());
         hub.init_error = Some(format!("No se pudo crear la carpeta de sesión: {err}"));
         return;
     }
@@ -53,6 +58,7 @@ pub async fn initialize(app: AppHandle) {
     hub.unpacked_path = unpacked_path;
     hub.load_extracts();
     hub.load_unpacked();
+    hub.load_integrity(integrity_path);
     match result {
         Ok(session) => {
             tracing::info!("sesión de torrent lista");
