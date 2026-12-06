@@ -63,3 +63,17 @@ Los subtítulos de **imagen** (PGS, VobSub) no se convierten a texto: eso requie
 ```powershell
 npm run tauri build
 ```
+
+## Contribuir
+
+Los PR son bienvenidos. Lee [CONTRIBUTING.md](CONTRIBUTING.md) antes de empezar.
+
+## Licencia
+
+Copyright © 2026 Roberto Ruiz.
+
+GodConv es software libre: puedes usarlo, estudiarlo, compartirlo y modificarlo según la [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Si distribuyes una versión, modificada o no, tiene que ir con su código fuente bajo la misma licencia.
+
+El nombre **GodConv** y su logo no entran en la licencia del código: una versión modificada tiene que usar otro nombre y otro logo. Los detalles, en [TRADEMARKS.md](TRADEMARKS.md).
+
+Los componentes de terceros (FFmpeg, yt-dlp, 7-Zip, Tauri…) mantienen sus propias licencias: ver [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

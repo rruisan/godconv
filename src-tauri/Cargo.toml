@@ -2,7 +2,9 @@
 name = "godconv"
 version = "0.1.0"
 description = "GodConv: descargas y conversión de audio y subtítulos"
-authors = ["Roberto"]
+authors = ["Roberto Ruiz"]
+license = "GPL-3.0-only"
+repository = "https://github.com/rruisan/godconv"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
