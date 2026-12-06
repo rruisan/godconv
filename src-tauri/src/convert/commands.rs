@@ -36,7 +36,7 @@ pub async fn start_jobs(
                 .convert
                 .controls
                 .lock()
-                .map_err(|_| "Estado interno bloqueado")?;
+                .map_err(|_| tr_str!("Estado interno bloqueado", "Internal state locked"))?;
             map.insert(
                 id.clone(),
                 JobControl {
@@ -84,7 +84,7 @@ pub fn cancel_job(state: State<'_, AppState>, id: String) -> Result<(), String> 
         .convert
         .controls
         .lock()
-        .map_err(|_| "Estado interno bloqueado")?;
+        .map_err(|_| tr_str!("Estado interno bloqueado", "Internal state locked"))?;
     if let Some(ctrl) = map.get(&id) {
         tracing::info!(%id, "conversión cancelada");
         ctrl.cancelled.store(true, Ordering::SeqCst);

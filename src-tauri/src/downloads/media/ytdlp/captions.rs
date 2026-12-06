@@ -60,7 +60,7 @@ pub(super) async fn download_youtube_captions(
 
     {
         let mut snap = handle.state.lock().await;
-        snap.stage = Some("Descargando subtítulos".into());
+        snap.stage = Some(tr!("Descargando subtítulos", "Downloading subtitles"));
     }
 
     let targets = media_targets(&output_dir, &files, &options);
@@ -99,9 +99,7 @@ pub(super) async fn download_youtube_captions(
             "no se pudo leer la lista de subtítulos de YouTube"
         );
         let _ = stderr;
-        return Ok(Some(
-            "No se pudieron leer los subtítulos de YouTube.".into(),
-        ));
+        return Ok(Some(unreadable_captions()));
     }
 
     let info: Value = match serde_json::from_slice(&stdout).or_else(|_| {
@@ -112,9 +110,7 @@ pub(super) async fn download_youtube_captions(
         Ok(value) => value,
         Err(err) => {
             tracing::warn!(error = %err, "la ficha de YouTube no trae subtítulos legibles");
-            return Ok(Some(
-                "No se pudieron leer los subtítulos de YouTube.".into(),
-            ));
+            return Ok(Some(unreadable_captions()));
         }
     };
 
@@ -148,17 +144,31 @@ pub(super) async fn download_youtube_captions(
 
     if saved == 0 {
         return Ok(Some(if attempted {
-            "YouTube no dejó bajar los subtítulos de ese vídeo.".into()
+            tr!(
+                "YouTube no dejó bajar los subtítulos de ese vídeo.",
+                "YouTube didn't allow downloading the subtitles for that video."
+            )
         } else {
-            "Ese vídeo no tiene subtítulos en los idiomas elegidos.".into()
+            tr!(
+                "Ese vídeo no tiene subtítulos en los idiomas elegidos.",
+                "That video has no subtitles in the chosen languages."
+            )
         }));
     }
     if failed {
-        return Ok(Some(
-            "Algunos subtítulos no se pudieron bajar de YouTube.".into(),
-        ));
+        return Ok(Some(tr!(
+            "Algunos subtítulos no se pudieron bajar de YouTube.",
+            "Some subtitles couldn't be downloaded from YouTube."
+        )));
     }
     Ok(None)
+}
+
+fn unreadable_captions() -> String {
+    tr!(
+        "No se pudieron leer los subtítulos de YouTube.",
+        "Couldn't read the YouTube subtitles."
+    )
 }
 
 struct Save {

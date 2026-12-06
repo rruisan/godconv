@@ -91,14 +91,17 @@ pub async fn integrity_check(
 ) -> Result<String, String> {
     let files = expand(&paths);
     if files.is_empty() {
-        return Err("No hay vídeos, audios ni subtítulos que comprobar ahí.".into());
+        return Err(tr!(
+            "No hay vídeos, audios ni subtítulos que comprobar ahí.",
+            "There are no videos, audio files or subtitles to check there."
+        ));
     }
     let depth = Depth::parse(&depth);
     let batch = uuid::Uuid::new_v4().to_string();
     let cancelled = Arc::new(AtomicBool::new(false));
     BATCHES
         .lock()
-        .map_err(|_| "Estado interno bloqueado".to_string())?
+        .map_err(|_| tr!("Estado interno bloqueado", "Internal state locked"))?
         .insert(batch.clone(), cancelled.clone());
     let id = batch.clone();
     tauri::async_runtime::spawn(async move {

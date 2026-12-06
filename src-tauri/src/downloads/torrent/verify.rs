@@ -54,9 +54,12 @@ fn source_for(
 }
 
 pub(crate) fn torrent_pieces(api: &Api, engine_id: u32) -> Result<TorrentPieces, String> {
-    let handle = api
-        .mgr_handle(torrent_id(engine_id))
-        .map_err(|e| format!("No encuentro el torrent: {e}"))?;
+    let handle = api.mgr_handle(torrent_id(engine_id)).map_err(|e| {
+        tr!(
+            "No encuentro el torrent: {e}",
+            "Can't find the torrent: {e}"
+        )
+    })?;
     let output = handle.output_folder().to_path_buf();
     let only = handle.only_files();
     let selected = |i: usize| only.as_ref().is_none_or(|list| list.contains(&i));
@@ -106,7 +109,12 @@ pub(crate) fn torrent_pieces(api: &Api, engine_id: u32) -> Result<TorrentPieces,
                 chosen,
             )
         })
-        .map_err(|e| format!("El torrent aún no tiene sus metadatos: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                "El torrent aún no tiene sus metadatos: {e}",
+                "The torrent doesn't have its metadata yet: {e}"
+            )
+        })?;
     let pieces = layout.pieces_of_files(&chosen);
     Ok(TorrentPieces {
         layout,
@@ -131,9 +139,12 @@ fn torrent_from_info(info: &[u8], tracker: Option<&str>) -> Vec<u8> {
 /// Quita el torrent y lo vuelve a añadir para que el motor recompruebe todo y baje lo
 /// que esté mal. Devuelve el id nuevo.
 pub(crate) async fn repair_torrent(api: &Api, engine_id: u32) -> Result<u32, String> {
-    let handle = api
-        .mgr_handle(torrent_id(engine_id))
-        .map_err(|e| format!("No encuentro el torrent: {e}"))?;
+    let handle = api.mgr_handle(torrent_id(engine_id)).map_err(|e| {
+        tr!(
+            "No encuentro el torrent: {e}",
+            "Can't find the torrent: {e}"
+        )
+    })?;
     let output = handle.output_folder().to_string_lossy().into_owned();
     let only = handle.only_files();
     let tracker = handle
@@ -150,7 +161,12 @@ pub(crate) async fn repair_torrent(api: &Api, engine_id: u32) -> Result<u32, Str
                 m.torrent_bytes.to_vec()
             }
         })
-        .map_err(|e| format!("El torrent aún no tiene sus metadatos: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                "El torrent aún no tiene sus metadatos: {e}",
+                "The torrent doesn't have its metadata yet: {e}"
+            )
+        })?;
     drop(handle);
     tracing::warn!(
         engine_id,
@@ -158,7 +174,12 @@ pub(crate) async fn repair_torrent(api: &Api, engine_id: u32) -> Result<u32, Str
     );
     api.api_torrent_action_forget(torrent_id(engine_id))
         .await
-        .map_err(|e| format!("No se pudo quitar el torrent para repararlo: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                "No se pudo quitar el torrent para repararlo: {e}",
+                "Couldn't remove the torrent to repair it: {e}"
+            )
+        })?;
     let mut last_err = String::new();
     for _ in 0..2 {
         match api
@@ -173,7 +194,12 @@ pub(crate) async fn repair_torrent(api: &Api, engine_id: u32) -> Result<u32, Str
                     .id
                     .or(added.details.id)
                     .and_then(|id| u32::try_from(id).ok())
-                    .ok_or_else(|| "El motor no devolvió un id de torrent.".to_string())?;
+                    .ok_or_else(|| {
+                        tr!(
+                            "El motor no devolvió un id de torrent.",
+                            "The engine didn't return a torrent id."
+                        )
+                    })?;
                 if let Ok(item) = reload_torrent_item(api, id) {
                     hide_extra_files(&item);
                 }
@@ -182,9 +208,11 @@ pub(crate) async fn repair_torrent(api: &Api, engine_id: u32) -> Result<u32, Str
             Err(err) => last_err = err.to_string(),
         }
     }
-    Err(format!(
+    Err(tr!(
         "Se quitó el torrent para repararlo pero no se pudo volver a añadir: {last_err}. \
-         Añádelo de nuevo a la misma carpeta: se aprovechará lo que ya está bien."
+         Añádelo de nuevo a la misma carpeta: se aprovechará lo que ya está bien.",
+        "The torrent was removed to repair it but couldn't be added back: {last_err}. \
+         Add it again to the same folder: whatever is already fine will be reused."
     ))
 }
 

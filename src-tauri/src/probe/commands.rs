@@ -37,7 +37,10 @@ pub async fn probe_media_streams(
     if code != 0 || stdout.is_empty() {
         let err = String::from_utf8_lossy(&stderr).trim().to_string();
         return Err(if err.is_empty() {
-            "No se pudieron leer las pistas.".into()
+            tr!(
+                "No se pudieron leer las pistas.",
+                "Couldn't read the tracks."
+            )
         } else {
             err
         });

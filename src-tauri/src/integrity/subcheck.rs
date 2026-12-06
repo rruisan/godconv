@@ -20,7 +20,7 @@ pub(crate) fn check_text(bytes: &[u8], ext: &str, media_duration: Option<f64>) -
         issues.push(Issue::new(
             IssueKind::SubtitleEmpty,
             Verdict::Damaged,
-            "El subtítulo está vacío",
+            tr_str!("El subtítulo está vacío", "The subtitle is empty"),
         ));
         return issues;
     }
@@ -32,7 +32,10 @@ pub(crate) fn check_text(bytes: &[u8], ext: &str, media_duration: Option<f64>) -
             Issue::new(
                 IssueKind::SubtitleEncoding,
                 Verdict::Warning,
-                "Texto con caracteres irreconocibles (codificación equivocada o archivo dañado)",
+                tr_str!(
+                    "Texto con caracteres irreconocibles (codificación equivocada o archivo dañado)",
+                    "Text with unrecognizable characters (wrong encoding or damaged file)"
+                ),
             )
             .times(broken as u32),
         );
@@ -43,7 +46,10 @@ pub(crate) fn check_text(bytes: &[u8], ext: &str, media_duration: Option<f64>) -
             issues.push(Issue::new(
                 IssueKind::Unreadable,
                 Verdict::Unreadable,
-                format!("No se puede leer el subtítulo: {err}"),
+                tr!(
+                    "No se puede leer el subtítulo: {err}",
+                    "Can't read the subtitle: {err}"
+                ),
             ));
             return issues;
         }
@@ -59,7 +65,10 @@ pub(crate) fn check_cues(cues: &[Cue], ext: &str, media_duration: Option<f64>) -
         issues.push(Issue::new(
             IssueKind::SubtitleEmpty,
             Verdict::Damaged,
-            "El subtítulo no tiene ninguna frase legible",
+            tr_str!(
+                "El subtítulo no tiene ninguna frase legible",
+                "The subtitle has no readable lines"
+            ),
         ));
         return issues;
     }
@@ -84,7 +93,11 @@ pub(crate) fn check_cues(cues: &[Cue], ext: &str, media_duration: Option<f64>) -
             Issue::new(
                 IssueKind::SubtitleTiming,
                 Verdict::Warning,
-                format!("{} frases con tiempos imposibles", inverted + negative),
+                tr!(
+                    "{} frases con tiempos imposibles",
+                    "{} lines with impossible timings",
+                    inverted + negative
+                ),
             )
             .times((inverted + negative) as u32),
         );
@@ -94,7 +107,10 @@ pub(crate) fn check_cues(cues: &[Cue], ext: &str, media_duration: Option<f64>) -
             Issue::new(
                 IssueKind::SubtitleTiming,
                 Verdict::Warning,
-                format!("{unordered} frases fuera de orden"),
+                tr!(
+                    "{unordered} frases fuera de orden",
+                    "{unordered} lines out of order"
+                ),
             )
             .times(unordered as u32),
         );
@@ -104,7 +120,10 @@ pub(crate) fn check_cues(cues: &[Cue], ext: &str, media_duration: Option<f64>) -
             Issue::new(
                 IssueKind::SubtitleTiming,
                 Verdict::Warning,
-                format!("{endless} frases duran más de un minuto en pantalla"),
+                tr!(
+                    "{endless} frases duran más de un minuto en pantalla",
+                    "{endless} lines stay on screen for over a minute"
+                ),
             )
             .times(endless as u32),
         );
@@ -122,8 +141,9 @@ pub(crate) fn check_cues(cues: &[Cue], ext: &str, media_duration: Option<f64>) -
                 Issue::new(
                     IssueKind::SubtitleOutOfRange,
                     severity,
-                    format!(
+                    tr!(
                         "{} frases después del final del vídeo (otro montaje o FPS distintos)",
+                        "{} lines after the end of the video (different cut or frame rate)",
                         beyond.len()
                     ),
                 )
@@ -149,7 +169,10 @@ pub(crate) fn check_pgs(bytes: &[u8], media_duration: Option<f64>) -> Vec<Issue>
                 Issue::new(
                     IssueKind::Truncated,
                     Verdict::Warning,
-                    "El subtítulo de imagen acaba a medio segmento",
+                    tr_str!(
+                        "El subtítulo de imagen acaba a medio segmento",
+                        "The image subtitle ends mid-segment"
+                    ),
                 )
                 .at(last_time, None),
             );
@@ -160,7 +183,10 @@ pub(crate) fn check_pgs(bytes: &[u8], media_duration: Option<f64>) -> Vec<Issue>
                 Issue::new(
                     IssueKind::SubtitleStructure,
                     Verdict::Damaged,
-                    format!("Estructura PGS rota en el byte {pos}"),
+                    tr!(
+                        "Estructura PGS rota en el byte {pos}",
+                        "Broken PGS structure at byte {pos}"
+                    ),
                 )
                 .at(last_time, None),
             );
@@ -191,7 +217,10 @@ pub(crate) fn check_pgs(bytes: &[u8], media_duration: Option<f64>) -> Vec<Issue>
             Issue::new(
                 IssueKind::Truncated,
                 Verdict::Warning,
-                "El último segmento del subtítulo de imagen está cortado",
+                tr_str!(
+                    "El último segmento del subtítulo de imagen está cortado",
+                    "The last segment of the image subtitle is cut off"
+                ),
             )
             .at(last_time, None),
         );
@@ -200,7 +229,10 @@ pub(crate) fn check_pgs(bytes: &[u8], media_duration: Option<f64>) -> Vec<Issue>
         issues.push(Issue::new(
             IssueKind::SubtitleEmpty,
             Verdict::Damaged,
-            "El subtítulo de imagen no tiene ninguna pantalla",
+            tr_str!(
+                "El subtítulo de imagen no tiene ninguna pantalla",
+                "The image subtitle has no screens"
+            ),
         ));
     }
     if regressions > 0 {
@@ -208,7 +240,10 @@ pub(crate) fn check_pgs(bytes: &[u8], media_duration: Option<f64>) -> Vec<Issue>
             Issue::new(
                 IssueKind::SubtitleTiming,
                 Verdict::Warning,
-                format!("{regressions} pantallas fuera de orden"),
+                tr!(
+                    "{regressions} pantallas fuera de orden",
+                    "{regressions} screens out of order"
+                ),
             )
             .times(regressions),
         );
@@ -219,7 +254,10 @@ pub(crate) fn check_pgs(bytes: &[u8], media_duration: Option<f64>) -> Vec<Issue>
                 Issue::new(
                     IssueKind::SubtitleOutOfRange,
                     Verdict::Warning,
-                    "Pantallas después del final del vídeo",
+                    tr_str!(
+                        "Pantallas después del final del vídeo",
+                        "Screens after the end of the video"
+                    ),
                 )
                 .at(duration, Some(last_time)),
             );
@@ -250,6 +288,13 @@ mod tests {
         assert!(issues
             .iter()
             .any(|i| i.kind == IssueKind::SubtitleOutOfRange && i.severity == Verdict::Damaged));
+    }
+
+    #[test]
+    fn subtitle_issues_in_english() {
+        crate::i18n::tests::english();
+        let empty = check_text(b"  \n ", "srt", None);
+        assert_eq!(empty[0].detail, "The subtitle is empty");
     }
 
     fn segment(pts: u32, kind: u8, payload: &[u8]) -> Vec<u8> {

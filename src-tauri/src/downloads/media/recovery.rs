@@ -193,7 +193,10 @@ async fn robust_rename(src: &Path, dest: &Path) -> Result<(), String> {
         if dest.is_file() {
             return Ok(());
         }
-        return Err("No está el fichero temporal".into());
+        return Err(tr!(
+            "No está el fichero temporal",
+            "The temporary file is missing"
+        ));
     }
 
     const ATTEMPTS: u32 = 10;
@@ -229,7 +232,12 @@ async fn robust_rename(src: &Path, dest: &Path) -> Result<(), String> {
         }
     }
 
-    Err(last_err.unwrap_or_else(|| "No se pudo mover el archivo de salida".into()))
+    Err(last_err.unwrap_or_else(|| {
+        tr!(
+            "No se pudo mover el archivo de salida",
+            "Couldn't move the output file"
+        )
+    }))
 }
 
 pub(super) async fn recover_locked_output(handle: &MediaHandle, stderr: &str) -> bool {

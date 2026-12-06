@@ -217,10 +217,10 @@ pub(super) fn parse_ffprobe(
     };
 
     let warning = if has_bitmap_subs && !has_text_subs {
-        Some(
-            "Subtítulos de imagen (PGS). Se convertirán a texto con OCR de Windows; puede tardar."
-                .into(),
-        )
+        Some(tr!(
+            "Subtítulos de imagen (PGS). Se convertirán a texto con OCR de Windows; puede tardar.",
+            "Image subtitles (PGS). They'll be converted to text with Windows OCR; this may take a while."
+        ))
     } else {
         None
     };

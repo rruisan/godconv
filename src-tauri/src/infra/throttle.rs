@@ -45,14 +45,17 @@ pub(crate) async fn take_turn(
     on_wait: impl Fn(&'static str),
 ) -> Option<Turn> {
     let disk = disk_slot(video);
-    let disk = wait_for(disk, 1, cancelled, || on_wait("esperando al disco")).await?;
+    let disk = wait_for(disk, 1, cancelled, || {
+        on_wait(tr_str!("esperando al disco", "waiting for the disk"))
+    })
+    .await?;
     let encoders = encoders.min(cpu_budget());
     let cpu = if encoders == 0 {
         None
     } else {
         Some(
             wait_for(CPU.clone(), encoders as u32, cancelled, || {
-                on_wait("esperando CPU")
+                on_wait(tr_str!("esperando CPU", "waiting for CPU"))
             })
             .await?,
         )

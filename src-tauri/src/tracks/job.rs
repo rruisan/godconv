@@ -234,7 +234,10 @@ pub(super) async fn finish_job(
             notes.empty += 1;
             return Ok(None);
         }
-        return Err("ffmpeg generó un archivo vacío".into());
+        return Err(tr!(
+            "ffmpeg generó un archivo vacío",
+            "ffmpeg produced an empty file"
+        ));
     }
 
     match &job.step {
@@ -243,8 +246,12 @@ pub(super) async fn finish_job(
             Ok(Some(job.output.clone()))
         }
         Step::SrtTo(format) => {
-            let bytes = std::fs::read(&job.tmp)
-                .map_err(|e| format!("No se pudo leer el SRT temporal: {e}"))?;
+            let bytes = std::fs::read(&job.tmp).map_err(|e| {
+                tr!(
+                    "No se pudo leer el SRT temporal: {e}",
+                    "Couldn't read the temporary SRT: {e}"
+                )
+            })?;
             let cues = subtitles::parse_bytes(&bytes, "srt")?;
             if cues.is_empty() {
                 notes.empty += 1;
@@ -254,10 +261,15 @@ pub(super) async fn finish_job(
             Ok(Some(job.output.clone()))
         }
         Step::Ocr { format, engine } => {
-            let bytes = std::fs::read(&job.tmp)
-                .map_err(|e| format!("No se pudo leer el PGS temporal: {e}"))?;
-            let what = format!(
+            let bytes = std::fs::read(&job.tmp).map_err(|e| {
+                tr!(
+                    "No se pudo leer el PGS temporal: {e}",
+                    "Couldn't read the temporary PGS: {e}"
+                )
+            })?;
+            let what = tr!(
                 "{}OCR subtítulo {ocr_index}/{ocr_total} ({})",
+                "{}OCR subtitle {ocr_index}/{ocr_total} ({})",
                 ctx.prefix,
                 lang_label(&job.track)
             );
@@ -282,7 +294,7 @@ pub(super) async fn finish_job(
                 )
             })
             .await
-            .map_err(|e| format!("El OCR se interrumpió: {e}"))
+            .map_err(|e| tr!("El OCR se interrumpió: {e}", "OCR was interrupted: {e}"))
             .and_then(|r| r);
 
             match result {
@@ -295,8 +307,9 @@ pub(super) async fn finish_job(
                     // Sin texto reconocible (p. ej. solo carteles), el original sigue valiendo.
                     let sup = ctx.track_path(&job.track, "sup", used);
                     finalize(&job.tmp, &sup)?;
-                    notes.ocr_failed.push(format!(
+                    notes.ocr_failed.push(tr!(
                         "{}: el OCR falló ({err}); se guardó la imagen original (.sup).",
+                        "{}: OCR failed ({err}); the original image (.sup) was saved.",
                         track_label(&job.track)
                     ));
                     Ok(Some(sup))

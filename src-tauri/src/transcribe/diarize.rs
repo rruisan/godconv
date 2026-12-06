@@ -68,9 +68,15 @@ pub(super) async fn diarize(
         let line = useful_error(
             &exit.tail,
             &["error", "failed", "expect", "invalid", "please"],
-            "sherpa-onnx terminó sin dar detalles",
+            tr_str!(
+                "sherpa-onnx terminó sin dar detalles",
+                "sherpa-onnx exited without details"
+            ),
         );
-        return Err(format!("Fallo al separar hablantes: {line}"));
+        return Err(tr!(
+            "Fallo al separar hablantes: {line}",
+            "Speaker separation failed: {line}"
+        ));
     }
     turns.sort_by_key(|t| (t.start_ms, t.end_ms));
     Ok(turns)

@@ -48,15 +48,22 @@ pub(super) fn write_atomic(output: &Path, body: &[u8]) -> Result<(), String> {
     let tmp = tmp_beside(output);
     std::fs::write(&tmp, body).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("No se pudo escribir el subtítulo: {e}")
+        tr!(
+            "No se pudo escribir el subtítulo: {e}",
+            "Couldn't write the subtitle: {e}"
+        )
     })?;
     finalize(&tmp, output)
 }
 
 pub(super) fn finalize(tmp: &Path, output: &Path) -> Result<(), String> {
     if let Some(parent) = output.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            tr!(
+                "No se pudo crear la carpeta de salida: {e}",
+                "Couldn't create the output folder: {e}"
+            )
+        })?;
     }
     if output.exists() {
         let _ = std::fs::remove_file(output);
@@ -66,7 +73,12 @@ pub(super) fn finalize(tmp: &Path, output: &Path) -> Result<(), String> {
             .map(|_| {
                 let _ = std::fs::remove_file(tmp);
             })
-            .map_err(|e| format!("No se pudo guardar el archivo extraído: {e}"))
+            .map_err(|e| {
+                tr!(
+                    "No se pudo guardar el archivo extraído: {e}",
+                    "Couldn't save the extracted file: {e}"
+                )
+            })
     })
 }
 

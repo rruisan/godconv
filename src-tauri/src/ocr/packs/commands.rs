@@ -31,7 +31,8 @@ pub fn ocr_packs_cancel() -> Result<(), String> {
         return Ok(());
     };
     update_status(|s| s.cancelled = true);
-    std::fs::write(dir.join("cancel"), b"1").map_err(|err| format!("No se pudo cancelar: {err}"))
+    std::fs::write(dir.join("cancel"), b"1")
+        .map_err(|err| tr!("No se pudo cancelar: {err}", "Could not cancel: {err}"))
 }
 
 #[tauri::command]
@@ -47,18 +48,33 @@ pub async fn ocr_packs_install(app: AppHandle, capabilities: Vec<String>) -> Res
         let pack = PACKS
             .iter()
             .find(|(_, c, _)| c.eq_ignore_ascii_case(cap))
-            .ok_or_else(|| format!("Windows no ofrece OCR para «{cap}»."))?;
+            .ok_or_else(|| {
+                tr!(
+                    "Windows no ofrece OCR para «{cap}».",
+                    "Windows doesn't offer OCR for “{cap}”."
+                )
+            })?;
         if !caps.contains(&pack) {
             caps.push(pack);
         }
     }
     if caps.is_empty() {
-        return Err("No hay paquetes que instalar.".into());
+        return Err(tr_str!(
+            "No hay paquetes que instalar.",
+            "There are no packs to install."
+        )
+        .into());
     }
     {
-        let mut slot = STATUS.lock().map_err(|_| "Estado interno bloqueado")?;
+        let mut slot = STATUS
+            .lock()
+            .map_err(|_| tr_str!("Estado interno bloqueado", "Internal state locked"))?;
         if slot.as_ref().is_some_and(|s| s.running) {
-            return Err("Ya se están instalando paquetes de OCR.".into());
+            return Err(tr_str!(
+                "Ya se están instalando paquetes de OCR.",
+                "OCR packs are already being installed."
+            )
+            .into());
         }
         *slot = Some(OcrInstallStatus {
             running: true,
@@ -70,8 +86,10 @@ pub async fn ocr_packs_install(app: AppHandle, capabilities: Vec<String>) -> Res
         let outcome = tauri::async_runtime::spawn_blocking(move || install_blocking(&caps)).await;
         if let Err(err) = outcome {
             update_status(|s| {
-                s.errors
-                    .push(format!("El instalador se interrumpió: {err}"))
+                s.errors.push(tr!(
+                    "El instalador se interrumpió: {err}",
+                    "The installer was interrupted: {err}"
+                ))
             });
         }
         update_status(|s| {

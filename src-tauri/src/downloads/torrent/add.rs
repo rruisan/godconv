@@ -42,18 +42,47 @@ pub(super) fn torrent_add_opts(
     }
 }
 
+/// Por qué no se pudo añadir un torrent. `AlreadyQueued` permite adoptar el que ya está
+/// sin mirar el texto del mensaje (que depende del idioma).
+pub(super) enum StageError {
+    AlreadyQueued,
+    Failed(String),
+}
+
+impl From<String> for StageError {
+    fn from(err: String) -> Self {
+        StageError::Failed(err)
+    }
+}
+
+impl From<StageError> for String {
+    fn from(err: StageError) -> Self {
+        match err {
+            StageError::AlreadyQueued => tr!(
+                "Ese torrent ya está en la cola.",
+                "That torrent is already in the queue."
+            ),
+            StageError::Failed(msg) => msg,
+        }
+    }
+}
+
 pub(super) async fn stage_torrent_add(
     state: &AppState,
     source: &str,
     output_folder: String,
     only_files: Option<Vec<usize>>,
     start: bool,
-) -> Result<DownloadItem, String> {
+) -> Result<DownloadItem, StageError> {
     let api = require_api(state).await?;
     let add = parse_add_source(source)?;
     if !output_folder.trim().is_empty() {
-        std::fs::create_dir_all(&output_folder)
-            .map_err(|e| format!("No se pudo crear la carpeta de salida: {e}"))?;
+        std::fs::create_dir_all(&output_folder).map_err(|e| {
+            tr!(
+                "No se pudo crear la carpeta de salida: {e}",
+                "Couldn't create the output folder: {e}"
+            )
+        })?;
     }
     let before = existing_engine_ids(&api);
     let added = api
@@ -65,13 +94,16 @@ pub(super) async fn stage_torrent_add(
         )
         .await
         .map_err(|e| e.to_string())?;
-    let id = added
-        .id
-        .or(added.details.id)
-        .ok_or_else(|| "El motor no devolvió un id de torrent.".to_string())?;
-    let engine_id = u32::try_from(id).map_err(|_| "Id de torrent demasiado grande.".to_string())?;
+    let id = added.id.or(added.details.id).ok_or_else(|| {
+        tr!(
+            "El motor no devolvió un id de torrent.",
+            "The engine didn't return a torrent id."
+        )
+    })?;
+    let engine_id = u32::try_from(id)
+        .map_err(|_| tr!("Id de torrent demasiado grande.", "Torrent id too large."))?;
     if before.contains(&engine_id) {
-        return Err("Ese torrent ya está en la cola.".into());
+        return Err(StageError::AlreadyQueued);
     }
     let mut details = added.details;
     details.id = Some(id);

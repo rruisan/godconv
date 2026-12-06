@@ -59,7 +59,11 @@ pub async fn transcribe(
 ) -> Result<Option<Transcript>, String> {
     let layout = Layout::of(app);
     if !layout.is_installed() {
-        return Err("El motor de voz no está instalado.".into());
+        return Err(tr_str!(
+            "El motor de voz no está instalado.",
+            "The speech engine is not installed."
+        )
+        .into());
     }
     let _gpu = RUN_LOCK.lock().await;
     // Con el candado nadie más usa la carpeta: lo que haya es resto de un cierre brusco.
@@ -69,8 +73,12 @@ pub async fn transcribe(
         }
     }
     let tmp = layout.tmp().join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(&tmp)
-        .map_err(|e| format!("No se pudo crear la carpeta temporal: {e}"))?;
+    std::fs::create_dir_all(&tmp).map_err(|e| {
+        tr!(
+            "No se pudo crear la carpeta temporal: {e}",
+            "Could not create the temporary folder: {e}"
+        )
+    })?;
     let result = run_in(
         app,
         &layout,
@@ -117,7 +125,12 @@ async fn run_in(
     .to_vec();
     run_ffmpeg_watch(app, ffmpeg_args, cancelled, |_| {})
         .await
-        .map_err(|e| format!("No se pudo extraer el audio: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                "No se pudo extraer el audio: {e}",
+                "Could not extract the audio: {e}"
+            )
+        })?;
     if cancelled.load(Ordering::SeqCst) {
         return Err("Cancelado".into());
     }
@@ -140,8 +153,12 @@ async fn run_in(
     )
     .await?;
 
-    let raw = std::fs::read(out_base.with_extension("srt"))
-        .map_err(|e| format!("Whisper no dejó los subtítulos: {e}"))?;
+    let raw = std::fs::read(out_base.with_extension("srt")).map_err(|e| {
+        tr!(
+            "Whisper no dejó los subtítulos: {e}",
+            "Whisper didn't produce the subtitles: {e}"
+        )
+    })?;
     let srt = whisper_text(&raw);
     if !srt.contains("-->") {
         return Ok(None);
@@ -259,9 +276,15 @@ async fn run_whisper(
         let line = useful_error(
             &exit.tail,
             &["error", "failed", "cuda"],
-            "whisper-cli terminó sin dar detalles",
+            tr_str!(
+                "whisper-cli terminó sin dar detalles",
+                "whisper-cli exited without details"
+            ),
         );
-        return Err(format!("Fallo al transcribir: {line}"));
+        return Err(tr!(
+            "Fallo al transcribir: {line}",
+            "Transcription failed: {line}"
+        ));
     }
     Ok(detected)
 }
@@ -281,10 +304,18 @@ async fn separate_speakers(
     on_progress: &mut impl FnMut(f32),
 ) -> Result<Option<Vec<Cue>>, String> {
     if !layout.has_diarizer() {
-        return Err("El separador de hablantes no está instalado.".into());
+        return Err(tr_str!(
+            "El separador de hablantes no está instalado.",
+            "The speaker separator is not installed."
+        )
+        .into());
     }
-    let raw =
-        std::fs::read(json).map_err(|e| format!("Whisper no dejó los tiempos por palabra: {e}"))?;
+    let raw = std::fs::read(json).map_err(|e| {
+        tr!(
+            "Whisper no dejó los tiempos por palabra: {e}",
+            "Whisper didn't produce the word timings: {e}"
+        )
+    })?;
     let segments = parse_segments(&raw)?;
     let turns = diarize(
         app,

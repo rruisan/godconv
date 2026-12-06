@@ -1,6 +1,6 @@
 //! Paso de la carpeta temporal al destino sin pisar lo que ya hay.
 
-use crate::archives::errors::io_err;
+use crate::archives::errors::{io_err, slip_err};
 use crate::shared::paths::{is_within, unique_file};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ fn merge_tree_inner(
         if meta.is_dir() {
             let to = dest.join(&name);
             if !is_within(dest_root, &to) {
-                return Err("La ruta sale de la carpeta de destino (zip-slip).".into());
+                return Err(slip_err());
             }
             if !to.exists() {
                 fs::create_dir_all(&to).map_err(io_err)?;
@@ -47,7 +47,7 @@ fn merge_tree_inner(
         } else {
             let tentative = dest.join(&name);
             if !is_within(dest_root, &tentative) {
-                return Err("La ruta sale de la carpeta de destino (zip-slip).".into());
+                return Err(slip_err());
             }
             let to = if tentative.exists() {
                 unique_file(dest, &name.to_string_lossy())
