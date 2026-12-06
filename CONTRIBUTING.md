@@ -19,7 +19,7 @@ Requisitos y detalles en el [README](README.md).
 
 ## Pull requests
 
-1. Haz un fork y crea una rama desde `main`.
+1. Haz un fork y crea una rama desde `develop`. Los pull requests van a `develop`; `main` solo recibe las versiones.
 2. Un PR por cambio, con una descripción de qué cambia y por qué.
 3. Antes de mandarlo:
 

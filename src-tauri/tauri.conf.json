@@ -51,9 +51,21 @@
       "binaries/7z-License.txt": "licenses/7-Zip.txt"
     },
     "createUpdaterArtifacts": true,
+    "publisher": "Roberto Ruiz",
+    "copyright": "Copyright © 2026 Roberto Ruiz",
+    "homepage": "https://github.com/rruisan/godconv",
+    "category": "Utility",
+    "shortDescription": "Descarga y convierte vídeo, audio, torrents y subtítulos en local",
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "languages": ["Spanish"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "uninstallerHeaderImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh"
       }
     }
   },
