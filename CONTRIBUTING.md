@@ -15,12 +15,12 @@ npm run fetch-tools
 npm run tauri dev
 ```
 
-Requisitos y detalles en el [README](README.md).
+Requisitos y detalles en el [README](README.es.md).
 
 ## Pull requests
 
 1. Haz un fork y crea una rama desde `develop`. Los pull requests van a `develop`; `main` solo recibe las versiones.
-2. Un PR por cambio, con una descripción de qué cambia y por qué.
+2. Un PR por cambio, con una descripción de qué cambia y por qué. Si tocas el README, cambia las dos versiones: [`README.md`](README.md) (inglés) y [`README.es.md`](README.es.md) (español).
 3. Antes de mandarlo:
 
    ```powershell

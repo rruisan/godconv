@@ -4,26 +4,32 @@
   <img src="public/logo.svg" width="96" height="96" alt="GodConv" />
 </p>
 
-**GodConv** es una app de escritorio para bajar y convertir en local: vídeos de YouTube, Vimeo, TikTok y otras webs públicas, torrents, audio y subtítulos. Sin cuentas ni nube; eliges calidad, formato y archivos antes de descargar.
+<p align="center">
+  <b>English</b> · <a href="README.es.md">Español</a>
+</p>
 
-El motor va en Rust ([Tauri](https://tauri.app/) 2). Los torrents usan [librqbit](https://github.com/ikatson/rqbit), el vídeo [yt-dlp](https://github.com/yt-dlp/yt-dlp), y FFmpeg y [7-Zip](https://www.7-zip.org/) (para los RAR) viajan embebidos como sidecars.
+**GodConv** is a desktop app for downloading and converting media locally: videos from YouTube, Vimeo, TikTok and other public sites, torrents, audio and subtitles. No accounts, no cloud; you pick the quality, format and files before downloading.
 
-## Descargar
+The engine is written in Rust ([Tauri](https://tauri.app/) 2). Torrents use [librqbit](https://github.com/ikatson/rqbit), video uses [yt-dlp](https://github.com/yt-dlp/yt-dlp), and FFmpeg and [7-Zip](https://www.7-zip.org/) (for RAR files) ship embedded as sidecars.
 
-Baja el instalador `GodConv_X.Y.Z_x64-setup.exe` de la [última versión](https://github.com/rruisan/godconv/releases/latest). Se instala para tu usuario, sin permisos de administrador.
+> The app's interface is in Spanish for now; English is on the way. Below, on-screen labels are quoted as they appear in the app, with their meaning in parentheses.
 
-Windows SmartScreen puede avisar la primera vez, porque el instalador no lleva firma de Windows: pulsa **Más información → Ejecutar de todos modos**.
+## Download
 
-La app avisa sola cuando hay una versión nueva y se actualiza desde dentro (abajo a la izquierda, junto al número de versión). Las actualizaciones van firmadas: si el instalador descargado no coincide con la firma, no se instala.
+Get the `GodConv_X.Y.Z_x64-setup.exe` installer from the [latest release](https://github.com/rruisan/godconv/releases/latest). It installs for your user only, with no administrator rights.
 
-## Requisitos para compilar
+Windows SmartScreen may warn you the first time, because the installer has no Windows code signature: click **More info → Run anyway**.
+
+The app tells you when a new version is out and updates itself (bottom left, next to the version number). Updates are signed: if the downloaded installer doesn't match its signature, it isn't installed.
+
+## Build requirements
 
 - Node.js 22+
 - Rust (stable)
-- En Windows: [Build Tools de Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) con la carga **Desktop development with C++**
-- FFmpeg / ffprobe, yt-dlp y 7-Zip como sidecars (no hace falta instalarlos en el sistema)
+- On Windows: [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload
+- FFmpeg / ffprobe, yt-dlp and 7-Zip as sidecars (no need to install them system-wide)
 
-## Arranque
+## Getting started
 
 ```powershell
 npm install
@@ -31,40 +37,40 @@ npm run fetch-tools
 npm run tauri dev
 ```
 
-`fetch-tools` descarga el build GPL win64 de [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases), el `yt-dlp.exe` oficial y 7-Zip (versión fijada y comprobada por SHA-256), y los deja en `src-tauri/binaries/` con el triple de Rust (`ffmpeg-x86_64-pc-windows-msvc.exe`, `yt-dlp-x86_64-pc-windows-msvc.exe`, etc.). Esos binarios no van al git.
+`fetch-tools` downloads the win64 GPL build from [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases), the official `yt-dlp.exe` and 7-Zip (pinned version, verified by SHA-256), and puts them in `src-tauri/binaries/` with the Rust target triple (`ffmpeg-x86_64-pc-windows-msvc.exe`, `yt-dlp-x86_64-pc-windows-msvc.exe`, etc.). These binaries are not committed to git.
 
-Por separado: `npm run fetch-ffmpeg`, `npm run fetch-ytdlp` y `npm run fetch-7zip`.
+Individually: `npm run fetch-ffmpeg`, `npm run fetch-ytdlp` and `npm run fetch-7zip`.
 
-Si FFmpeg, yt-dlp o 7-Zip están en el `PATH`, la app también puede usarlos.
+If FFmpeg, yt-dlp or 7-Zip are on your `PATH`, the app can use them too.
 
-## Uso
+## Usage
 
-### Descargas
+### Downloads
 
-1. Pega un enlace de vídeo (YouTube, Vimeo, TikTok, Instagram, Twitter/X, Twitch…), un magnet, un infohash o una URL a un `.torrent`, o arrastra / elige un archivo `.torrent`.
-2. Elige la carpeta de destino (por defecto `Descargas/godconv`).
-3. Pausar, reanudar, quitar de la lista o borrar archivos. En torrents puedes marcar qué ficheros bajar.
-4. La sesión se guarda: al reabrir la app, los torrents siguen donde estaban y las descargas de vídeo pausadas o terminadas reaparecen.
+1. Paste a video link (YouTube, Vimeo, TikTok, Instagram, Twitter/X, Twitch…), a magnet link, an infohash or a URL to a `.torrent`, or drag in / pick a `.torrent` file.
+2. Choose the destination folder (`Downloads/godconv` by default).
+3. Pause, resume, remove from the list or delete files. For torrents you can choose which files to download.
+4. The session is saved: when you reopen the app, torrents pick up where they left off and paused or finished video downloads are listed again.
 
-El motor usa yt-dlp, así que vale cualquier plataforma pública que yt-dlp sepa leer. Los vídeos se mezclan a MP4 cuando FFmpeg está disponible.
+The engine uses yt-dlp, so any public platform yt-dlp can read works. Videos are muxed to MP4 when FFmpeg is available.
 
-### Conversión
+### Conversion
 
-1. Elige **Audio** o **Subtítulos**.
-2. Arrastra archivos o pulsa la zona de carga.
-3. Elige formato de destino (y calidad en audio).
-4. Elige carpeta de salida y pulsa **Convertir**.
-5. Puedes cancelar un trabajo en curso.
+1. Choose **Audio** or **Subtítulos** (Subtitles).
+2. Drag files in or click the drop zone.
+3. Choose the target format (and quality, for audio).
+4. Choose the output folder and click **Convertir a …** (Convert to …).
+5. You can cancel a running job.
 
 ## Audio
 
-Cualquier contenedor que FFmpeg sepa leer (MP3, WAV, FLAC, AAC/M4A, OGG, Opus, AIFF, ALAC, WMA, AC3, MKV, MP4…). La calidad **Máxima** usa el bitrate o compresión más altos del destino.
+Any container FFmpeg can read (MP3, WAV, FLAC, AAC/M4A, OGG, Opus, AIFF, ALAC, WMA, AC3, MKV, MP4…). **Máxima** (Maximum) quality uses the target format's highest bitrate or compression level.
 
-## Subtítulos
+## Subtitles
 
-Ida y vuelta entre SRT, WebVTT, ASS/SSA, MicroDVD `.sub`, LRC, SBV, TTML y TXT. Detecta encoding (UTF-8, Windows-1252, ISO-8859-1…) para no romper tildes. Extrae pistas de texto desde MKV/MP4.
+Round-trip between SRT, WebVTT, ASS/SSA, MicroDVD `.sub`, LRC, SBV, TTML and TXT. Detects the text encoding (UTF-8, Windows-1252, ISO-8859-1…) so accented characters survive. Extracts text tracks from MKV/MP4.
 
-Los subtítulos de **imagen** (PGS, VobSub) no se convierten a texto: eso requiere OCR.
+**Image-based** subtitles (PGS, VobSub) aren't converted to text: that requires OCR.
 
 ## Build
 
@@ -72,46 +78,46 @@ Los subtítulos de **imagen** (PGS, VobSub) no se convierten a texto: eso requie
 npm run tauri build
 ```
 
-El build firma los artefactos del actualizador, así que necesita la clave privada en `TAURI_SIGNING_PRIVATE_KEY` (y su contraseña en `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Para probar sin ella: `npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'`.
+The build signs the updater artifacts, so it needs the private key in `TAURI_SIGNING_PRIVATE_KEY` (and its password in `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). To test without it: `npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'`.
 
-Las imágenes del instalador (`src-tauri/installer/`) salen del logo con `python scripts/installer-art.py` (necesita Pillow); los textos propios del asistente están en `src-tauri/installer/hooks.nsh`.
+The installer images (`src-tauri/installer/`) are generated from the logo with `python scripts/installer-art.py` (requires Pillow); the wizard's custom texts live in `src-tauri/installer/hooks.nsh`.
 
-## Ramas y versiones
+## Branches and releases
 
-- `main` es lo publicado y `develop`, lo que va a salir. Las dos están protegidas: no se pueden borrar ni reescribir, y solo reciben cambios por pull request.
-- Cada cambio va en su rama, sacada de `develop` (`feat/...`, `fix/...`), y entra en `develop` con un pull request.
-- Una versión sale de `develop` hacia `main`:
+- `main` is what's released and `develop` is what's coming next. Both are protected: they can't be deleted or rewritten, and they only take changes through pull requests.
+- Every change goes on its own branch off `develop` (`feat/...`, `fix/...`) and lands in `develop` through a pull request.
+- A release goes from `develop` to `main`:
 
 ```powershell
 npm run release -- 0.2.0
 ```
 
-La primera vez crea la rama `release/v0.2.0`, sube la versión en `package.json`, `package-lock.json`, `Cargo.toml` y `Cargo.lock`, y abre el pull request a `develop`. Con ese pull request fusionado, `git pull` en `develop` y el mismo comando otra vez abre el pull request de `develop` a `main`. Al fusionarlo, [GitHub Actions](.github/workflows/release.yml) pasa los tests, compila el instalador, lo firma, crea el tag `v0.2.0` y publica la Release con el instalador, su firma y `latest.json`, que es lo que consulta la app para actualizarse. Las notas de la versión salen de los commits desde la anterior. Lo que llegue a `main` sin cambiar la versión no publica nada.
+The first run creates the `release/v0.2.0` branch, bumps the version in `package.json`, `package-lock.json`, `Cargo.toml` and `Cargo.lock`, and opens the pull request to `develop`. Once that pull request is merged, `git pull` on `develop` and run the same command again: it opens the pull request from `develop` to `main`. When that one is merged, [GitHub Actions](.github/workflows/release.yml) runs the tests, builds and signs the installer, creates the `v0.2.0` tag and publishes the Release with the installer, its signature and `latest.json`, which is what the app checks to update itself. The release notes come from the commits since the previous version. Anything that reaches `main` without a version change publishes nothing.
 
-La versión vive en `package.json`; `tauri.conf.json` la lee de ahí.
+The version lives in `package.json`; `tauri.conf.json` reads it from there.
 
-La clave del actualizador se genera una sola vez (`npx tauri signer generate -w $HOME\.tauri\godconv.key`). La pública va en `plugins.updater.pubkey` de `tauri.conf.json`; la privada y su contraseña, en los secrets del repositorio `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Si se pierde la privada, las versiones instaladas ya no podrán actualizarse solas: guárdala con una copia de seguridad.
+The updater key is generated once (`npx tauri signer generate -w $HOME\.tauri\godconv.key`). The public key goes in `plugins.updater.pubkey` in `tauri.conf.json`; the private key and its password go in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. If the private key is lost, installed versions can no longer update themselves: keep a backup.
 
-### Cuándo toca una versión
+### When to release
 
 ```powershell
 npm run release:check
 ```
 
-Mira lo que ha entrado en `develop` desde la última versión publicada y, por el tipo de cada commit, dice si toca sacar otra y con qué número: `fix`/`perf` piden un parche, `feat` una versión menor y un cambio que rompe compatibilidad (`feat!:` o `BREAKING CHANGE`) una mayor (una menor mientras sea 0.x); `docs`, `ci`, `refactor` y demás no piden versión por sí solos. Si la versión ya está preparada en `develop`, recuerda que falta el pull request a `main`.
+Looks at what has landed in `develop` since the last published version and, based on each commit's type, tells you whether a new release is due and which number it should get: `fix`/`perf` call for a patch, `feat` for a minor version and a breaking change (`feat!:` or `BREAKING CHANGE`) for a major one (a minor one while on 0.x); `docs`, `ci`, `refactor` and the rest don't call for a release on their own. If the version is already prepared in `develop`, it reminds you that the pull request to `main` is still pending.
 
-Para que avise solo cada vez que haces `git pull` en `develop`, actívalo una vez con `npm run hooks` (usa los hooks de `.githooks/`). Si no toca publicar, no dice nada.
+To get the notice automatically every time you `git pull` on `develop`, enable it once with `npm run hooks` (it uses the hooks in `.githooks/`). If no release is due, it stays quiet.
 
-## Contribuir
+## Contributing
 
-Los PR son bienvenidos. Lee [CONTRIBUTING.md](CONTRIBUTING.md) antes de empezar.
+Pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) (in Spanish for now) before you start.
 
-## Licencia
+## License
 
 Copyright © 2026 Roberto Ruiz.
 
-GodConv es software libre: puedes usarlo, estudiarlo, compartirlo y modificarlo según la [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Si distribuyes una versión, modificada o no, tiene que ir con su código fuente bajo la misma licencia.
+GodConv is free software: you can use, study, share and modify it under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). If you distribute a version, modified or not, it must come with its source code under the same license.
 
-El nombre **GodConv** y su logo no entran en la licencia del código: una versión modificada tiene que usar otro nombre y otro logo. Los detalles, en [TRADEMARKS.md](TRADEMARKS.md).
+The **GodConv** name and logo are not covered by the code license: a modified version must use a different name and logo. Details in [TRADEMARKS.md](TRADEMARKS.md) (in Spanish).
 
-Los componentes de terceros (FFmpeg, yt-dlp, 7-Zip, Tauri…) mantienen sus propias licencias: ver [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Third-party components (FFmpeg, yt-dlp, 7-Zip, Tauri…) keep their own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
