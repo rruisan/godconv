@@ -59,7 +59,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PENDIENTE: clave publica de npx tauri signer generate",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4Q0UzOEY0NkJDNkVDOTYKUldTVzdNWnI5RGpPK0xvajBocTFyRlBYbWJDb1JicmxWREdtSjg3NG5EVnFOeWN1OTAycTl3bVgK",
       "endpoints": [
         "https://github.com/rruisan/godconv/releases/latest/download/latest.json"
       ],
